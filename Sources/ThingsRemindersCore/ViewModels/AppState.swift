@@ -1,6 +1,36 @@
 import Foundation
 import Observation
 
+public struct TaskDisplayEntry: Identifiable, Sendable {
+    public let item: ReminderItem
+    public let depth: Int
+    public let parentReminder: ReminderItem?
+    public let isNestedUnderParent: Bool
+    public let subtaskCount: Int
+    public let completedSubtaskCount: Int
+    public let isSubtasksCollapsed: Bool
+
+    public var id: String { item.id }
+
+    public init(
+        item: ReminderItem,
+        depth: Int = 0,
+        parentReminder: ReminderItem? = nil,
+        isNestedUnderParent: Bool = false,
+        subtaskCount: Int = 0,
+        completedSubtaskCount: Int = 0,
+        isSubtasksCollapsed: Bool = false
+    ) {
+        self.item = item
+        self.depth = depth
+        self.parentReminder = parentReminder
+        self.isNestedUnderParent = isNestedUnderParent
+        self.subtaskCount = subtaskCount
+        self.completedSubtaskCount = completedSubtaskCount
+        self.isSubtasksCollapsed = isSubtasksCollapsed
+    }
+}
+
 public struct LogbookPage: Sendable {
     public let sections: [ReminderSection]
     public let displayedCount: Int
@@ -253,6 +283,7 @@ public final class AppState {
     public var isSidebarVisible: Bool = true
     public var isBottomToolbarVisible: Bool = true
     public var checklistAddTrigger: UUID?
+    public var subtaskAddTrigger: UUID?
     public var commitExpandedTrigger: UUID?
 
     public var copiedReminderIDs: [String] {
@@ -280,7 +311,8 @@ public final class AppState {
     private let observerTokenBox = ObserverTokenBox()
 
     private static let inboxTitleNames: Set<String> = ["收件箱", "inbox"]
-    private static let reservedAreaNames: Set<String> = ["收件箱", "inbox", "已归档", "archive", "某天", "someday"]
+    private static let reservedAreaNames: Set<String> = ["收件箱", "inbox", "已归档", "archive", "某天", "someday", "项目", "project"]
+    private static let standaloneProjectOrderKey = "__standalone__"
     private static let maxUndoStackSize = 50
 
     private static let monthDayFormatter: DateFormatter = {
@@ -325,6 +357,7 @@ public final class AppState {
     @ObservationIgnored private var cachedAllAreaGroups: [AreaGroup]?
     @ObservationIgnored private var cachedAreaGroupByLowerName: [String: AreaGroup]?
     @ObservationIgnored private var cachedActiveAreaGroups: [AreaGroup]?
+    @ObservationIgnored private var cachedStandaloneProjects: [ReminderList]?
     @ObservationIgnored private var cachedAreaOrderSnapshot: [String]?
     @ObservationIgnored private var cachedProjectOrderSnapshot: [String: [String]]?
 
@@ -336,6 +369,9 @@ public final class AppState {
     @ObservationIgnored private var cachedOpenRemindersByListID: [String: [ReminderItem]]?
     @ObservationIgnored private var cachedOpenCountByListID: [String: Int]?
     @ObservationIgnored private var cachedOpenTagCounts: [String: Int]?
+    @ObservationIgnored private var cachedReminderByLinkID: [String: ReminderItem]?
+    @ObservationIgnored private var cachedChildrenByParentID: [String: [ReminderItem]]?
+    @ObservationIgnored private var cachedSubtaskProgressByParentID: [String: (completed: Int, total: Int)]?
 
     private func invalidateListDerivedCaches() {
         cachedListsByID = nil
@@ -343,6 +379,7 @@ public final class AppState {
         cachedAllAreaGroups = nil
         cachedAreaGroupByLowerName = nil
         cachedActiveAreaGroups = nil
+        cachedStandaloneProjects = nil
         cachedAreaOrderSnapshot = nil
         cachedProjectOrderSnapshot = nil
     }
@@ -356,6 +393,9 @@ public final class AppState {
         cachedOpenRemindersByListID = nil
         cachedOpenCountByListID = nil
         cachedOpenTagCounts = nil
+        cachedReminderByLinkID = nil
+        cachedChildrenByParentID = nil
+        cachedSubtaskProgressByParentID = nil
     }
 
     public var windowTitle: String {
@@ -517,6 +557,9 @@ public final class AppState {
             var validProjectIDsByArea: [String: Set<String>] = [:]
             for group in allAreaGroups where !group.projectLists.isEmpty {
                 validProjectIDsByArea[group.name.lowercased()] = Set(group.projectLists.map(\.id))
+            }
+            if !standaloneProjects.isEmpty {
+                validProjectIDsByArea[Self.standaloneProjectOrderKey] = Set(standaloneProjects.map(\.id))
             }
             bridge.pruneManualProjectOrder(validProjectIDsByArea: validProjectIDsByArea)
 
@@ -912,6 +955,382 @@ public final class AppState {
         return lists.filter { !pool.contains($0.id) }
     }
 
+    // MARK: - Sub-To-Do Hierarchy (Stored via [parent:<externalID>] in EKReminder.notes)
+
+    private func ensureSubtaskCaches() {
+        let currentReminders = reminders
+        if cachedReminderByLinkID != nil,
+           cachedChildrenByParentID != nil,
+           cachedSubtaskProgressByParentID != nil {
+            return
+        }
+
+        var byLinkID: [String: ReminderItem] = Dictionary(minimumCapacity: currentReminders.count * 2)
+        for item in currentReminders {
+            byLinkID[item.id] = item
+            let stable = item.stableLinkID
+            if byLinkID[stable] == nil {
+                byLinkID[stable] = item
+            }
+        }
+
+        // Resolve parent -> children while guarding against self-links and cycles.
+        var resolvedParentByChildID: [String: String] = [:]
+        for item in currentReminders {
+            guard let rawParentID = item.parentReminderID,
+                  let parent = byLinkID[rawParentID],
+                  parent.id != item.id else {
+                continue
+            }
+            resolvedParentByChildID[item.id] = parent.id
+        }
+
+        func formsCycle(childID: String, startParentID: String) -> Bool {
+            var current: String? = startParentID
+            var seen: Set<String> = [childID]
+            while let pid = current {
+                if !seen.insert(pid).inserted {
+                    return true
+                }
+                current = resolvedParentByChildID[pid]
+            }
+            return false
+        }
+
+        var childrenMap: [String: [ReminderItem]] = [:]
+        var progressMap: [String: (completed: Int, total: Int)] = [:]
+
+        for item in currentReminders {
+            guard let parentID = resolvedParentByChildID[item.id],
+                  !formsCycle(childID: item.id, startParentID: parentID) else {
+                continue
+            }
+            childrenMap[parentID, default: []].append(item)
+            if !item.isCanceled {
+                var entry = progressMap[parentID] ?? (0, 0)
+                entry.total &+= 1
+                if item.isCompleted {
+                    entry.completed &+= 1
+                }
+                progressMap[parentID] = entry
+            }
+        }
+
+        for parentID in childrenMap.keys {
+            childrenMap[parentID]?.sort { lhs, rhs in
+                if lhs.isCompleted != rhs.isCompleted {
+                    return !lhs.isCompleted
+                }
+                if lhs.isCompleted {
+                    return (lhs.completionDate ?? .distantPast) > (rhs.completionDate ?? .distantPast)
+                }
+                return Self.defaultSort(lhs, rhs)
+            }
+        }
+
+        cachedReminderByLinkID = byLinkID
+        cachedChildrenByParentID = childrenMap
+        cachedSubtaskProgressByParentID = progressMap
+    }
+
+    public func parentReminder(of item: ReminderItem) -> ReminderItem? {
+        guard let rawParentID = item.parentReminderID, !rawParentID.isEmpty else { return nil }
+        ensureSubtaskCaches()
+        guard let parent = cachedReminderByLinkID?[rawParentID], parent.id != item.id else {
+            return nil
+        }
+        return parent
+    }
+
+    private func isSubtaskBelongingToNonInboxParent(_ item: ReminderItem) -> Bool {
+        guard let parent = parentReminder(of: item), !parent.isCompleted else { return false }
+        let pool = inboxListIDs
+        let parentInInbox = pool.contains(parent.listID)
+            && parent.dueDate == nil
+            && parent.startDate == nil
+            && !parent.isSomeday
+            && !parent.isAnytimeExplicit
+        return !parentInInbox
+    }
+
+    public func directSubtasks(of parentID: String, includeCompleted: Bool = true) -> [ReminderItem] {
+        ensureSubtaskCaches()
+        let children = cachedChildrenByParentID?[parentID] ?? []
+        if includeCompleted {
+            return children
+        }
+        return children.filter { !$0.isCompleted }
+    }
+
+    public func allDescendantSubtasks(of parentID: String) -> [ReminderItem] {
+        ensureSubtaskCaches()
+        var result: [ReminderItem] = []
+        var visited: Set<String> = [parentID]
+        var queue: [String] = [parentID]
+        while !queue.isEmpty {
+            let current = queue.removeFirst()
+            for child in cachedChildrenByParentID?[current] ?? [] {
+                if visited.insert(child.id).inserted {
+                    result.append(child)
+                    queue.append(child.id)
+                }
+            }
+        }
+        return result
+    }
+
+    public func subtaskProgress(for parentID: String) -> (completed: Int, total: Int) {
+        ensureSubtaskCaches()
+        return cachedSubtaskProgressByParentID?[parentID] ?? (0, 0)
+    }
+
+    public func isSubtasksCollapsed(for parentID: String) -> Bool {
+        bridge.collapsedSubtaskParentIDs.contains(parentID)
+    }
+
+    public func toggleSubtasksCollapsed(for parentID: String) {
+        if bridge.collapsedSubtaskParentIDs.contains(parentID) {
+            bridge.collapsedSubtaskParentIDs.remove(parentID)
+        } else {
+            bridge.collapsedSubtaskParentIDs.insert(parentID)
+        }
+    }
+
+    private func wouldCreateCycle(childID: String, newParentID: String) -> Bool {
+        if childID == newParentID { return true }
+        ensureSubtaskCaches()
+        var current: String? = newParentID
+        var visited: Set<String> = [childID]
+        while let pid = current {
+            if !visited.insert(pid).inserted {
+                return true
+            }
+            if let parent = cachedReminderByLinkID?[pid],
+               let rawGrand = parent.parentReminderID {
+                current = cachedReminderByLinkID?[rawGrand]?.id
+            } else {
+                current = nil
+            }
+        }
+        return false
+    }
+
+    public func displayEntries(
+        for baseItems: [ReminderItem],
+        includeCompletedChildren: Bool,
+        allowNesting: Bool = true,
+        applyTagFilterToChildren: Bool = true
+    ) -> [TaskDisplayEntry] {
+        guard !baseItems.isEmpty else { return [] }
+        ensureSubtaskCaches()
+
+        func makeEntry(
+            _ item: ReminderItem,
+            depth: Int,
+            isNested: Bool
+        ) -> TaskDisplayEntry {
+            let progress = cachedSubtaskProgressByParentID?[item.id] ?? (0, 0)
+            let parent = parentReminder(of: item)
+            return TaskDisplayEntry(
+                item: item,
+                depth: depth,
+                parentReminder: parent,
+                isNestedUnderParent: isNested,
+                subtaskCount: progress.total,
+                completedSubtaskCount: progress.completed,
+                isSubtasksCollapsed: bridge.collapsedSubtaskParentIDs.contains(item.id)
+            )
+        }
+
+        guard allowNesting else {
+            return baseItems.map { makeEntry($0, depth: 0, isNested: false) }
+        }
+
+        let baseIDSet = Set(baseItems.map(\.id))
+        let inactive = inactiveListIDs
+        var emitted: Set<String> = []
+        var result: [TaskDisplayEntry] = []
+        result.reserveCapacity(baseItems.count)
+
+        func emitNode(_ item: ReminderItem, depth: Int, isNested: Bool) {
+            guard emitted.insert(item.id).inserted else { return }
+            result.append(makeEntry(item, depth: depth, isNested: isNested))
+            guard !bridge.collapsedSubtaskParentIDs.contains(item.id) else { return }
+
+            let rawChildren = cachedChildrenByParentID?[item.id] ?? []
+            guard !rawChildren.isEmpty else { return }
+            for child in rawChildren {
+                guard !emitted.contains(child.id) else { continue }
+                if !includeCompletedChildren && child.isCompleted { continue }
+                if !baseIDSet.contains(child.id) && inactive.contains(child.listID) { continue }
+                if applyTagFilterToChildren && !matchesTagFilter(child) { continue }
+                emitNode(child, depth: min(2, depth + 1), isNested: true)
+            }
+        }
+
+        // First emit roots (items whose parent is not also present in this section).
+        for item in baseItems {
+            if let parent = parentReminder(of: item), baseIDSet.contains(parent.id) {
+                continue
+            }
+            emitNode(item, depth: 0, isNested: false)
+        }
+
+        // Safety fallback for any un-emitted item (e.g., if a cycle slipped in).
+        for item in baseItems where !emitted.contains(item.id) {
+            emitNode(item, depth: 0, isNested: false)
+        }
+
+        return result
+    }
+
+    @discardableResult
+    public func createSubtask(title: String, parentID: String) async -> ReminderItem? {
+        guard authState == .fullAccess else { return nil }
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty, let parent = reminder(for: parentID) else { return nil }
+        if let parentList = list(for: parent.listID), !parentList.allowsContentModifications {
+            errorMessage = RemindersStoreError.listNotModifiable.localizedDescription
+            return nil
+        }
+
+        let draft = ReminderDraft(
+            title: cleanTitle,
+            listID: parent.listID,
+            parentReminderID: parent.stableLinkID
+        )
+        do {
+            let created = try await store.createReminder(draft)
+            reminders.append(created)
+            bridge.collapsedSubtaskParentIDs.remove(parent.id)
+            errorMessage = nil
+            let msg = "已添加子待办「\(cleanTitle)」"
+            recordUndo(description: msg, snapshots: [UndoSnapshot(previous: nil, after: created)])
+            showToast(UndoToast(message: msg, canUndo: true))
+            return created
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    public func setParentReminder(childIDs: [String], parentID: String?) async {
+        guard authState == .fullAccess, !childIDs.isEmpty else { return }
+
+        if let parentID {
+            guard let parent = reminder(for: parentID) else { return }
+            if let parentList = list(for: parent.listID), !parentList.allowsContentModifications {
+                errorMessage = RemindersStoreError.listNotModifiable.localizedDescription
+                return
+            }
+            let targetListIsCategorized = !inboxListIDs.contains(parent.listID)
+            var snapshots: [UndoSnapshot] = []
+            for childID in childIDs {
+                guard !wouldCreateCycle(childID: childID, newParentID: parent.id),
+                      var child = reminder(for: childID) else {
+                    continue
+                }
+                if child.parentReminderID == parent.stableLinkID && child.listID == parent.listID {
+                    continue
+                }
+                let previous = child
+                child.parentReminderID = parent.stableLinkID
+                child.listID = parent.listID
+                if targetListIsCategorized {
+                    child.setAnytimeTag(false)
+                }
+                if await saveItemResult(child) {
+                    snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: childID) ?? child))
+                }
+            }
+            if !snapshots.isEmpty {
+                bridge.collapsedSubtaskParentIDs.remove(parent.id)
+                let msg = snapshots.count == 1
+                    ? "已设为「\(parent.title)」的子待办"
+                    : "已将 \(snapshots.count) 项设为「\(parent.title)」的子待办"
+                recordUndo(description: msg, snapshots: snapshots)
+                showToast(UndoToast(message: msg, canUndo: true))
+            }
+        } else {
+            var snapshots: [UndoSnapshot] = []
+            for childID in childIDs {
+                guard var child = reminder(for: childID), child.isSubtask else { continue }
+                let previous = child
+                child.parentReminderID = nil
+                if await saveItemResult(child) {
+                    snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: childID) ?? child))
+                }
+            }
+            if !snapshots.isEmpty {
+                let msg = snapshots.count == 1 ? "已移出为独立待办" : "已将 \(snapshots.count) 项移出为独立待办"
+                recordUndo(description: msg, snapshots: snapshots)
+                showToast(UndoToast(message: msg, canUndo: true))
+            }
+        }
+    }
+
+    public func detachSelectedFromParent() async {
+        let targets = activeSelectedIDs
+        guard !targets.isEmpty else { return }
+        await setParentReminder(childIDs: targets, parentID: nil)
+    }
+
+    public func requestAddSubtaskToSelected() {
+        guard let id = selectedReminderID ?? activeSelectedIDs.first else { return }
+        if expandedReminderID != id {
+            expandedReminderID = id
+        }
+        subtaskAddTrigger = UUID()
+    }
+
+    public func navigateToParent(of childID: String) {
+        guard let child = reminder(for: childID),
+              let parent = parentReminder(of: child) else {
+            return
+        }
+        let dest = destinationForReminder(parent)
+        preserveSelectionOnNextNavigation = true
+        selectedDestination = dest
+        selectSingle(id: parent.id)
+        expandedReminderID = parent.id
+    }
+
+    private func moveDescendants(
+        of parentID: String,
+        toListID targetListID: String,
+        excluding: Set<String>,
+        clearAnytimeIfCategorized: Bool,
+        snapshots: inout [UndoSnapshot]
+    ) async {
+        let descendants = allDescendantSubtasks(of: parentID)
+        for var child in descendants where !excluding.contains(child.id) && child.listID != targetListID {
+            let previous = child
+            child.listID = targetListID
+            if clearAnytimeIfCategorized {
+                child.setAnytimeTag(false)
+            }
+            if await saveItemResult(child) {
+                snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: child.id) ?? child))
+            }
+        }
+    }
+
+    private func detachDirectChildren(
+        of deletedParentIDs: Set<String>,
+        snapshots: inout [UndoSnapshot]
+    ) async {
+        for parentID in deletedParentIDs {
+            let children = directSubtasks(of: parentID, includeCompleted: true)
+            for var child in children where !deletedParentIDs.contains(child.id) {
+                let previous = child
+                child.parentReminderID = nil
+                if await saveItemResult(child) {
+                    snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: child.id) ?? child))
+                }
+            }
+        }
+    }
+
     /// Strict Things 3 Inbox rule: incomplete, uncategorized (in Inbox pool),
     /// no due/start date, not Someday, and not explicitly moved to Anytime.
     public func isInInbox(_ item: ReminderItem) -> Bool {
@@ -919,6 +1338,7 @@ public final class AppState {
         guard inboxListIDs.contains(item.listID) else { return false }
         guard item.dueDate == nil && item.startDate == nil else { return false }
         guard !item.isSomeday && !item.isAnytimeExplicit else { return false }
+        guard !isSubtaskBelongingToNonInboxParent(item) else { return false }
         return true
     }
 
@@ -968,13 +1388,14 @@ public final class AppState {
         categorizedLists
             .filter { $0.isProjectList && $0.isSomeday && !$0.isArchived }
             .sorted { lhs, rhs in
+                if lhs.hasArea != rhs.hasArea { return !lhs.hasArea }
                 let areaCmp = lhs.areaName.localizedStandardCompare(rhs.areaName)
                 if areaCmp != .orderedSame { return areaCmp == .orderedAscending }
                 return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
             }
     }
 
-    // MARK: - Areas & Projects (Pure-Text "分区/项目" & "已归档/分区/项目" Native Lists)
+    // MARK: - Areas & Projects (Pure-Text "分区/项目", "项目/独立项目" & "已归档/..." Native Lists)
 
     private func ensureAreaGroupCaches() {
         _ = lists
@@ -983,6 +1404,7 @@ public final class AppState {
         if cachedAllAreaGroups != nil,
            cachedAreaGroupByLowerName != nil,
            cachedActiveAreaGroups != nil,
+           cachedStandaloneProjects != nil,
            cachedAreaOrderSnapshot == currentOrder,
            cachedProjectOrderSnapshot == currentProjectOrder {
             return
@@ -993,8 +1415,15 @@ public final class AppState {
         var displayNameByKey: [String: String] = [:]
         var directListsByKey: [String: [ReminderList]] = [:]
         var projectListsByKey: [String: [ReminderList]] = [:]
+        var activeStandalone: [ReminderList] = []
 
         for list in cat {
+            if list.isStandaloneProject {
+                if !list.isArchived && !list.isSomeday {
+                    activeStandalone.append(list)
+                }
+                continue
+            }
             let name = list.areaName
             guard !name.isEmpty else { continue }
             let key = name.lowercased()
@@ -1008,6 +1437,14 @@ public final class AppState {
                 directListsByKey[key, default: []].append(list)
             }
         }
+
+        let sortedStandalone = activeStandalone.sorted {
+            $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
+        }
+        let orderedStandalone = applyManualProjectOrder(
+            sortedStandalone,
+            manualOrder: currentProjectOrder[Self.standaloneProjectOrderKey] ?? []
+        )
 
         let sortedGroups = orderedKeys.map { key in
             let name = displayNameByKey[key] ?? key
@@ -1045,8 +1482,14 @@ public final class AppState {
         cachedAllAreaGroups = orderedGroups
         cachedAreaGroupByLowerName = byLower
         cachedActiveAreaGroups = active
+        cachedStandaloneProjects = orderedStandalone
         cachedAreaOrderSnapshot = currentOrder
         cachedProjectOrderSnapshot = currentProjectOrder
+    }
+
+    public var standaloneProjects: [ReminderList] {
+        ensureAreaGroupCaches()
+        return cachedStandaloneProjects ?? []
     }
 
     public var allAreaGroups: [AreaGroup] {
@@ -1072,8 +1515,9 @@ public final class AppState {
 
     public var archivedStandaloneProjects: [ReminderList] {
         categorizedLists
-            .filter { $0.isProjectList && $0.isArchived && !isAreaArchived($0.areaName) }
+            .filter { $0.isProjectList && $0.isArchived && (!$0.hasArea || !isAreaArchived($0.areaName)) }
             .sorted { lhs, rhs in
+                if lhs.hasArea != rhs.hasArea { return !lhs.hasArea }
                 let areaCmp = lhs.areaName.localizedStandardCompare(rhs.areaName)
                 if areaCmp != .orderedSame { return areaCmp == .orderedAscending }
                 return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
@@ -1092,6 +1536,7 @@ public final class AppState {
         categorizedLists
             .filter { $0.isProjectList && !$0.isArchived && !$0.isSomeday }
             .sorted { lhs, rhs in
+                if lhs.hasArea != rhs.hasArea { return !lhs.hasArea }
                 let areaCmp = lhs.areaName.localizedStandardCompare(rhs.areaName)
                 if areaCmp != .orderedSame { return areaCmp == .orderedAscending }
                 return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
@@ -1102,6 +1547,7 @@ public final class AppState {
         categorizedLists
             .filter(\.isProjectList)
             .sorted { lhs, rhs in
+                if lhs.hasArea != rhs.hasArea { return !lhs.hasArea }
                 let areaCmp = lhs.areaName.localizedStandardCompare(rhs.areaName)
                 if areaCmp != .orderedSame { return areaCmp == .orderedAscending }
                 return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
@@ -1268,10 +1714,17 @@ public final class AppState {
         }.map(\.element)
     }
 
-    public func reorderProject(moving sourceProjectID: String, to targetProjectID: String, inArea areaName: String) {
-        let projects = areaGroups.first(where: { $0.name.caseInsensitiveCompare(areaName) == .orderedSame })?.projectLists
-            ?? areaGroup(named: areaName)?.projectLists
-            ?? []
+    public func reorderProject(moving sourceProjectID: String, to targetProjectID: String, inArea areaName: String? = nil) {
+        let trimmedArea = areaName.map { ReminderList.sanitizedAreaName($0) } ?? ""
+        let orderKey = trimmedArea.isEmpty ? Self.standaloneProjectOrderKey : trimmedArea.lowercased()
+        let projects: [ReminderList]
+        if trimmedArea.isEmpty {
+            projects = standaloneProjects
+        } else {
+            projects = areaGroups.first(where: { $0.name.caseInsensitiveCompare(trimmedArea) == .orderedSame })?.projectLists
+                ?? areaGroup(named: trimmedArea)?.projectLists
+                ?? []
+        }
         var order = projects.map(\.id)
         guard let sourceIdx = order.firstIndex(of: sourceProjectID),
               let targetIdx = order.firstIndex(of: targetProjectID),
@@ -1280,17 +1733,24 @@ public final class AppState {
         }
         let moved = order.remove(at: sourceIdx)
         order.insert(moved, at: targetIdx)
-        bridge.manualProjectOrderByArea[areaName.lowercased()] = order
+        bridge.manualProjectOrderByArea[orderKey] = order
     }
 
-    public func reorderProject(id sourceProjectID: String, beforeID targetProjectID: String?, inArea areaName: String) {
+    public func reorderProject(id sourceProjectID: String, beforeID targetProjectID: String?, inArea areaName: String? = nil) {
         if let targetProjectID {
             reorderProject(moving: sourceProjectID, to: targetProjectID, inArea: areaName)
             return
         }
-        let projects = areaGroups.first(where: { $0.name.caseInsensitiveCompare(areaName) == .orderedSame })?.projectLists
-            ?? areaGroup(named: areaName)?.projectLists
-            ?? []
+        let trimmedArea = areaName.map { ReminderList.sanitizedAreaName($0) } ?? ""
+        let orderKey = trimmedArea.isEmpty ? Self.standaloneProjectOrderKey : trimmedArea.lowercased()
+        let projects: [ReminderList]
+        if trimmedArea.isEmpty {
+            projects = standaloneProjects
+        } else {
+            projects = areaGroups.first(where: { $0.name.caseInsensitiveCompare(trimmedArea) == .orderedSame })?.projectLists
+                ?? areaGroup(named: trimmedArea)?.projectLists
+                ?? []
+        }
         var order = projects.map(\.id)
         guard let sourceIdx = order.firstIndex(of: sourceProjectID),
               sourceIdx != order.count - 1 else {
@@ -1298,7 +1758,7 @@ public final class AppState {
         }
         let moved = order.remove(at: sourceIdx)
         order.append(moved)
-        bridge.manualProjectOrderByArea[areaName.lowercased()] = order
+        bridge.manualProjectOrderByArea[orderKey] = order
     }
 
     public func requestMergeProject(sourceListID: String, into targetListID: String) {
@@ -1580,6 +2040,7 @@ public final class AppState {
         switch smart {
         case .inbox:
             guard let targetID = primaryInboxList?.id else { return false }
+            let idSet = Set(ids)
             for id in ids {
                 guard var item = reminder(for: id) else { continue }
                 let previous = item
@@ -1594,6 +2055,13 @@ public final class AppState {
                 if await saveItemResult(item) {
                     snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: id) ?? item))
                     moved += 1
+                    await moveDescendants(
+                        of: id,
+                        toListID: targetID,
+                        excluding: idSet,
+                        clearAnytimeIfCategorized: false,
+                        snapshots: &snapshots
+                    )
                 }
             }
             if moved > 0 {
@@ -1744,6 +2212,7 @@ public final class AppState {
 
             var moved = 0
             var snapshots: [UndoSnapshot] = []
+            let idSet = Set(candidates.map(\.id))
             for var item in candidates where item.listID != direct.id {
                 let previous = item
                 item.listID = direct.id
@@ -1751,6 +2220,13 @@ public final class AppState {
                 if await saveItemResult(item) {
                     snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: item.id) ?? item))
                     moved += 1
+                    await moveDescendants(
+                        of: item.id,
+                        toListID: direct.id,
+                        excluding: idSet,
+                        clearAnytimeIfCategorized: true,
+                        snapshots: &snapshots
+                    )
                 }
             }
             if moved > 0 {
@@ -1770,6 +2246,7 @@ public final class AppState {
             guard !ids.isEmpty else { return false }
             var moved = 0
             var snapshots: [UndoSnapshot] = []
+            let idSet = Set(ids)
             for id in ids {
                 guard var item = reminder(for: id), item.listID != targetListID else { continue }
                 let previous = item
@@ -1778,6 +2255,13 @@ public final class AppState {
                 if await saveItemResult(item) {
                     snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: id) ?? item))
                     moved += 1
+                    await moveDescendants(
+                        of: id,
+                        toListID: targetListID,
+                        excluding: idSet,
+                        clearAnytimeIfCategorized: true,
+                        snapshots: &snapshots
+                    )
                 }
             }
             if moved > 0 {
@@ -1789,7 +2273,7 @@ public final class AppState {
         case .project(let sourceListID):
             guard sourceListID != targetListID, let source = projectList(for: sourceListID) else { return false }
             if source.areaName.caseInsensitiveCompare(target.areaName) != .orderedSame {
-                await moveProject(listID: sourceListID, toAreaName: target.areaName)
+                await moveProject(listID: sourceListID, toAreaName: target.hasArea ? target.areaName : nil)
             } else {
                 let count = reminders.filter { $0.listID == sourceListID }.count
                 pendingMergeRequest = ProjectMergeRequest(
@@ -1849,6 +2333,7 @@ public final class AppState {
                 pool.contains(item.listID)
                     && item.dueDate == nil && item.startDate == nil
                     && !item.isSomeday && !item.isAnytimeExplicit
+                    && !isSubtaskBelongingToNonInboxParent(item)
             }
             .sorted(by: Self.defaultSort)
         return applyManualTaskOrder(items, bucketKey: SidebarDestination.smart(.inbox).id)
@@ -2014,6 +2499,21 @@ public final class AppState {
                     accentHex: SmartList.anytime.accentColorHex,
                     listID: nil,
                     items: applyManualTaskOrder(unfiledItems, bucketKey: SidebarDestination.smart(.anytime).id)
+                )
+            )
+        }
+
+        for proj in standaloneProjects {
+            guard var projItems = itemsByListID[proj.id], !projItems.isEmpty else { continue }
+            projItems.sort(by: Self.defaultSort)
+            sections.append(
+                ReminderSection(
+                    id: "anytime:project:\(proj.id)",
+                    title: proj.displayTitle,
+                    subtitle: nil,
+                    accentHex: proj.colorHex,
+                    listID: proj.id,
+                    items: applyManualTaskOrder(projItems, bucketKey: SidebarDestination.project(proj.id).id)
                 )
             )
         }
@@ -2234,7 +2734,8 @@ public final class AppState {
             for item in openReminders {
                 if pool.contains(item.listID)
                     && item.dueDate == nil && item.startDate == nil
-                    && !item.isSomeday && !item.isAnytimeExplicit {
+                    && !item.isSomeday && !item.isAnytimeExplicit
+                    && !isSubtaskBelongingToNonInboxParent(item) {
                     count &+= 1
                 }
             }
@@ -2276,6 +2777,7 @@ public final class AppState {
         case .anytime:
             let pool = inboxListIDs
             var activeAreaListIDs: Set<String> = []
+            for proj in standaloneProjects { activeAreaListIDs.insert(proj.id) }
             for area in areaGroups {
                 for list in area.directLists { activeAreaListIDs.insert(list.id) }
                 for proj in area.projectLists { activeAreaListIDs.insert(proj.id) }
@@ -2390,9 +2892,42 @@ public final class AppState {
                 calendar: calendar
             ).sections.flatMap(\.items).map(\.id)
         }
-        return unfilteredItemsForCurrentView(now: now, calendar: calendar)
-            .filter(matchesTagFilter)
-            .map(\.id)
+        switch selectedDestination {
+        case .smart(.inbox):
+            let items = inboxReminders(now: now, calendar: calendar).filter(matchesTagFilter)
+            return displayEntries(for: items, includeCompletedChildren: false).map(\.id)
+        case .smart(.today):
+            let daytime = todayDaytimeReminders(now: now, calendar: calendar).filter(matchesTagFilter)
+            let evening = todayEveningReminders(now: now, calendar: calendar).filter(matchesTagFilter)
+            return displayEntries(for: daytime, includeCompletedChildren: false).map(\.id)
+                + displayEntries(for: evening, includeCompletedChildren: false).map(\.id)
+        case .smart(.upcoming):
+            return upcomingSections(now: now, calendar: calendar)
+                .flatMap { section in
+                    let items = section.items.filter(matchesTagFilter)
+                    return items.isEmpty ? [] : displayEntries(for: items, includeCompletedChildren: false).map(\.id)
+                }
+        case .smart(.anytime):
+            return anytimeSections(now: now, calendar: calendar)
+                .flatMap { section in
+                    let items = section.items.filter(matchesTagFilter)
+                    return items.isEmpty ? [] : displayEntries(for: items, includeCompletedChildren: false).map(\.id)
+                }
+        case .smart(.someday):
+            let items = somedayReminders().filter(matchesTagFilter)
+            return displayEntries(for: items, includeCompletedChildren: false).map(\.id)
+        case .smart(.calendar):
+            let items = reminders(onDay: calendarSelectedDate, includeCompleted: showCompletedInUserList, calendar: calendar).filter(matchesTagFilter)
+            return displayEntries(for: items, includeCompletedChildren: showCompletedInUserList).map(\.id)
+        case .area(let areaName):
+            let items = areaDirectTasks(for: areaName, includeCompleted: showCompletedInUserList).filter(matchesTagFilter)
+            return displayEntries(for: items, includeCompletedChildren: showCompletedInUserList).map(\.id)
+        case .project(let listID):
+            let items = projectTasks(for: listID, includeCompleted: showCompletedInUserList).filter(matchesTagFilter)
+            return displayEntries(for: items, includeCompletedChildren: showCompletedInUserList).map(\.id)
+        case .smart(.logbook):
+            return []
+        }
     }
 
     public func bestDestination(forTag tag: String, now: Date = Date(), calendar: Calendar = .current) -> SidebarDestination {
@@ -2409,10 +2944,10 @@ public final class AppState {
         }
 
         let areaNames = Set(matching.compactMap { item -> String? in
-            guard !pool.contains(item.listID), let parent = list(for: item.listID) else { return nil }
+            guard !pool.contains(item.listID), let parent = list(for: item.listID), !parent.areaName.isEmpty else { return nil }
             return parent.areaName.lowercased()
         })
-        if areaNames.count == 1, matching.allSatisfy({ !pool.contains($0.listID) }),
+        if areaNames.count == 1, matching.allSatisfy({ !pool.contains($0.listID) && (list(for: $0.listID)?.hasArea == true) }),
            let first = matching.first, let parent = list(for: first.listID) {
             return .area(parent.areaName)
         }
@@ -2471,7 +3006,7 @@ public final class AppState {
                     .destination(
                         .project(proj.id),
                         title: proj.displayTitle,
-                        subtitle: "项目 · \(proj.areaName)",
+                        subtitle: proj.hasArea ? "项目 · \(proj.areaName)" : "项目",
                         colorHex: proj.colorHex,
                         systemImage: "circle.dotted"
                     )
@@ -2488,7 +3023,7 @@ public final class AppState {
                         .destination(
                             .project(proj.id),
                             title: proj.displayTitle,
-                            subtitle: "某天 · \(proj.areaName)",
+                            subtitle: proj.hasArea ? "某天 · \(proj.areaName)" : "某天 · 项目",
                             colorHex: SmartList.someday.accentColorHex,
                             systemImage: "circle.dashed"
                         )
@@ -2514,7 +3049,7 @@ public final class AppState {
                         .destination(
                             .project(proj.id),
                             title: proj.displayTitle,
-                            subtitle: "已归档项目 · \(proj.areaName)",
+                            subtitle: proj.hasArea ? "已归档项目 · \(proj.areaName)" : "已归档项目",
                             colorHex: proj.colorHex,
                             systemImage: "archivebox"
                         )
@@ -2565,12 +3100,7 @@ public final class AppState {
 
         for item in matchingReminders {
             let parentList = list(for: item.listID)
-            let label: String
-            if let parentList {
-                label = parentList.isProjectList ? "\(parentList.areaName) / \(parentList.displayTitle)" : parentList.title
-            } else {
-                label = "提醒事项"
-            }
+            let label = parentList?.qualifiedDisplayTitle ?? "提醒事项"
             matches.append(
                 .reminder(
                     item,
@@ -2798,6 +3328,9 @@ public final class AppState {
 
     public func allSidebarDestinations() -> [SidebarDestination] {
         var result: [SidebarDestination] = SmartList.allCases.map { .smart($0) }
+        for proj in standaloneProjects {
+            result.append(.project(proj.id))
+        }
         for area in areaGroups {
             result.append(.area(area.name))
             let isCollapsed = collapsedAreaIDs.contains { $0.caseInsensitiveCompare(area.name) == .orderedSame }
@@ -3093,7 +3626,8 @@ public final class AppState {
                 deadlineDate: item.deadlineDate,
                 priority: item.priority,
                 recurrenceRule: item.recurrenceRule,
-                url: item.url
+                url: item.url,
+                parentReminderID: item.parentReminderID
             )
             do {
                 let created = try await store.createReminder(draft)
@@ -3120,18 +3654,21 @@ public final class AppState {
     public func deleteSelected() async {
         let targets = activeSelectedIDs
         guard !targets.isEmpty else { return }
+        let targetSet = Set(targets)
         var snapshots: [UndoSnapshot] = []
+        await detachDirectChildren(of: targetSet, snapshots: &snapshots)
         for id in targets {
             if let snap = await deleteItemInternal(id: id) {
                 snapshots.append(snap)
             }
         }
         if !snapshots.isEmpty {
+            let removedCount = snapshots.filter { $0.after == nil }.count
             let msg: String
-            if snapshots.count == 1, let removed = snapshots[0].previous {
+            if removedCount == 1, let removed = snapshots.first(where: { $0.after == nil })?.previous {
                 msg = "已删除「\(removed.title)」"
             } else {
-                msg = "已删除 \(snapshots.count) 项待办"
+                msg = "已删除 \(max(1, removedCount)) 项待办"
             }
             recordUndo(description: msg, snapshots: snapshots)
             showToast(UndoToast(message: msg, canUndo: true))
@@ -3142,8 +3679,9 @@ public final class AppState {
         let targets = activeSelectedIDs
         guard !targets.isEmpty else { return }
         let targetList = list(for: toListID)
-        let targetName = targetList.map { $0.isProjectList ? "\($0.areaName)/\($0.displayTitle)" : $0.title } ?? "目标列表"
+        let targetName = targetList?.qualifiedDisplayTitle ?? "目标列表"
         let isTargetCategorized = !inboxListIDs.contains(toListID)
+        let targetSet = Set(targets)
         var snapshots: [UndoSnapshot] = []
         for id in targets {
             guard var item = reminder(for: id), item.listID != toListID else { continue }
@@ -3154,6 +3692,13 @@ public final class AppState {
             }
             if await saveItemResult(item) {
                 snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: id) ?? item))
+                await moveDescendants(
+                    of: id,
+                    toListID: toListID,
+                    excluding: targetSet,
+                    clearAnytimeIfCategorized: isTargetCategorized,
+                    snapshots: &snapshots
+                )
             }
         }
         if !snapshots.isEmpty {
@@ -3172,6 +3717,7 @@ public final class AppState {
         guard let targetList = primaryInboxList else { return }
         let targets = activeSelectedIDs
         guard !targets.isEmpty else { return }
+        let targetSet = Set(targets)
         var snapshots: [UndoSnapshot] = []
         for id in targets {
             guard var item = reminder(for: id) else { continue }
@@ -3185,6 +3731,13 @@ public final class AppState {
             item.setAnytimeTag(false)
             if await saveItemResult(item) {
                 snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: id) ?? item))
+                await moveDescendants(
+                    of: id,
+                    toListID: targetList.id,
+                    excluding: targetSet,
+                    clearAnytimeIfCategorized: false,
+                    snapshots: &snapshots
+                )
             }
         }
         if !snapshots.isEmpty {
@@ -3349,12 +3902,12 @@ public final class AppState {
         }
     }
 
-    public func createProject(title: String, inAreaName areaName: String, colorHex: String? = nil) async {
+    public func createProject(title: String, inAreaName areaName: String? = nil, colorHex: String? = nil) async {
         guard authState == .fullAccess else { return }
-        let cleanArea = ReminderList.sanitizedAreaName(areaName)
+        let cleanArea = areaName.map { ReminderList.sanitizedAreaName($0) } ?? ""
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanArea.isEmpty, !cleanTitle.isEmpty else { return }
-        if Self.reservedAreaNames.contains(cleanArea.lowercased()) {
+        guard !cleanTitle.isEmpty else { return }
+        if !cleanArea.isEmpty && Self.reservedAreaNames.contains(cleanArea.lowercased()) {
             errorMessage = "项目不能创建在保留名称「\(cleanArea)」下。"
             return
         }
@@ -3363,7 +3916,7 @@ public final class AppState {
             errorMessage = "已存在同名项目列表「\(fullTitle)」。"
             return
         }
-        let existingGroup = areaGroup(named: cleanArea)
+        let existingGroup = cleanArea.isEmpty ? nil : areaGroup(named: cleanArea)
         let resolvedColor = colorHex ?? existingGroup?.colorHex ?? "#509CFF"
         do {
             let created = try await store.createList(title: fullTitle, colorHex: resolvedColor)
@@ -3383,7 +3936,8 @@ public final class AppState {
             }
             selectedDestination = .project(created.id)
             errorMessage = nil
-            showToast(UndoToast(message: "已创建项目列表「\(fullTitle)」"))
+            let toastMsg = cleanArea.isEmpty ? "已创建项目「\(cleanTitle)」" : "已创建项目列表「\(fullTitle)」"
+            showToast(UndoToast(message: toastMsg))
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -3402,10 +3956,28 @@ public final class AppState {
         await renameList(id: listID, title: fullTitle, colorHex: resolvedColor)
     }
 
-    public func moveProject(listID: String, toAreaName targetArea: String) async {
+    public func moveProject(listID: String, toAreaName targetArea: String?) async {
         guard let existing = projectList(for: listID) else { return }
-        let cleanTarget = ReminderList.sanitizedAreaName(targetArea)
-        guard !cleanTarget.isEmpty, cleanTarget.caseInsensitiveCompare(existing.areaName) != .orderedSame else { return }
+        let cleanTarget = targetArea.map { ReminderList.sanitizedAreaName($0) } ?? ""
+        if cleanTarget.isEmpty {
+            guard existing.hasArea else { return }
+            let fullTitle = ReminderList.formattedProjectListTitle(area: "", project: existing.displayTitle, archived: existing.isArchived, someday: existing.isSomeday)
+            if lists.contains(where: { $0.id != listID && $0.title.caseInsensitiveCompare(fullTitle) == .orderedSame }) {
+                errorMessage = "已存在同名无分区项目「\(fullTitle)」。"
+                return
+            }
+            await renameList(id: listID, title: fullTitle, colorHex: existing.colorHex)
+            if errorMessage == nil {
+                let oldKey = existing.areaName.lowercased()
+                if var oldOrder = bridge.manualProjectOrderByArea[oldKey] {
+                    oldOrder.removeAll { $0 == listID }
+                    bridge.manualProjectOrderByArea[oldKey] = oldOrder.isEmpty ? nil : oldOrder
+                }
+                showToast(UndoToast(message: "已将项目「\(existing.displayTitle)」移出分区"))
+            }
+            return
+        }
+        guard cleanTarget.caseInsensitiveCompare(existing.areaName) != .orderedSame else { return }
         if Self.reservedAreaNames.contains(cleanTarget.lowercased()) {
             errorMessage = "不能将项目移动到保留名称「\(cleanTarget)」下。"
             return
@@ -3418,7 +3990,7 @@ public final class AppState {
         let resolvedColor = areaGroup(named: cleanTarget)?.colorHex ?? existing.colorHex
         await renameList(id: listID, title: fullTitle, colorHex: resolvedColor)
         if errorMessage == nil {
-            let oldKey = existing.areaName.lowercased()
+            let oldKey = existing.hasArea ? existing.areaName.lowercased() : Self.standaloneProjectOrderKey
             if var oldOrder = bridge.manualProjectOrderByArea[oldKey] {
                 oldOrder.removeAll { $0 == listID }
                 bridge.manualProjectOrderByArea[oldKey] = oldOrder.isEmpty ? nil : oldOrder
@@ -3429,6 +4001,218 @@ public final class AppState {
 
     public func deleteProject(listID: String) async {
         await deleteList(id: listID)
+    }
+
+    @discardableResult
+    public func convertReminderToProject(id: String, draftOverride: ReminderItem? = nil) async -> ReminderList? {
+        guard authState == .fullAccess else { return nil }
+        guard let stored = reminder(for: id) else { return nil }
+        let source = draftOverride ?? stored
+
+        if let parent = list(for: source.listID), !parent.allowsContentModifications {
+            errorMessage = RemindersStoreError.listNotModifiable.localizedDescription
+            return nil
+        }
+
+        let targetAreaName: String
+        let resolvedColor: String
+        if let parent = list(for: source.listID),
+           !inboxListIDs.contains(parent.id),
+           parent.hasArea,
+           !isAreaArchived(parent.areaName) {
+            targetAreaName = parent.areaName
+            resolvedColor = areaGroup(named: parent.areaName)?.colorHex ?? parent.colorHex
+        } else {
+            targetAreaName = ""
+            resolvedColor = "#509CFF"
+        }
+
+        let isSomedayProject = source.isSomeday && !source.isCompleted
+        let sanitizedBase = source.title
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseTitle = sanitizedBase.isEmpty ? "未命名项目" : sanitizedBase
+
+        var candidateTitle = baseTitle
+        var fullTitle = ReminderList.formattedProjectListTitle(
+            area: targetAreaName,
+            project: candidateTitle,
+            archived: false,
+            someday: isSomedayProject
+        )
+        var suffix = 2
+        while lists.contains(where: { $0.title.caseInsensitiveCompare(fullTitle) == .orderedSame }) {
+            candidateTitle = "\(baseTitle) \(suffix)"
+            fullTitle = ReminderList.formattedProjectListTitle(
+                area: targetAreaName,
+                project: candidateTitle,
+                archived: false,
+                someday: isSomedayProject
+            )
+            suffix += 1
+        }
+
+        var childDrafts: [ReminderDraft] = []
+        let trimmedNotes = source.notesBody.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedNotes.isEmpty || source.url != nil {
+            childDrafts.append(
+                ReminderDraft(
+                    title: "项目备注",
+                    listID: nil,
+                    notesBody: trimmedNotes,
+                    checklist: [],
+                    tags: source.displayTags,
+                    dueDate: source.dueDate,
+                    hasDueTime: source.hasDueTime,
+                    startDate: nil,
+                    deadlineDate: source.deadlineDate,
+                    priority: source.priority,
+                    recurrenceRule: nil,
+                    url: source.url
+                )
+            )
+        }
+        for entry in source.checklist {
+            let entryTitle = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !entryTitle.isEmpty else { continue }
+            childDrafts.append(
+                ReminderDraft(
+                    title: entryTitle,
+                    listID: nil,
+                    isCompleted: entry.isCompleted,
+                    completionDate: entry.isCompleted ? Date() : nil
+                )
+            )
+        }
+
+        let createdList: ReminderList
+        do {
+            createdList = try await store.createList(title: fullTitle, colorHex: resolvedColor)
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+
+        var createdChildren: [ReminderItem] = []
+        createdChildren.reserveCapacity(childDrafts.count)
+        do {
+            for var draft in childDrafts {
+                draft.listID = createdList.id
+                let createdChild = try await store.createReminder(draft)
+                createdChildren.append(createdChild)
+            }
+        } catch {
+            let failureMessage = error.localizedDescription
+            try? await store.deleteList(id: createdList.id)
+            errorMessage = failureMessage
+            return nil
+        }
+
+        // Also promote existing real sub-to-dos into the new project list (preserving all metadata).
+        let existingSubtasks = allDescendantSubtasks(of: source.id)
+        let originalSubtaskSnapshots = existingSubtasks
+        var migratedSubtasks: [ReminderItem] = []
+        for var sub in existingSubtasks {
+            sub.listID = createdList.id
+            if sub.parentReminderID == source.stableLinkID || sub.parentReminderID == source.id {
+                sub.parentReminderID = nil
+            }
+            sub.setAnytimeTag(false)
+            do {
+                let updatedSub = try await store.updateReminder(sub)
+                migratedSubtasks.append(updatedSub)
+            } catch {
+                // Best-effort revert already migrated subtasks and delete created list on failure.
+                for orig in originalSubtaskSnapshots where migratedSubtasks.contains(where: { $0.id == orig.id }) {
+                    _ = try? await store.updateReminder(orig)
+                }
+                try? await store.deleteList(id: createdList.id)
+                errorMessage = error.localizedDescription
+                return nil
+            }
+        }
+
+        let previousDestination = selectedDestination
+        lists.append(createdList)
+        for updatedSub in migratedSubtasks {
+            if let idx = reminders.firstIndex(where: { $0.id == updatedSub.id }) {
+                reminders[idx] = updatedSub
+            }
+        }
+        reminders.append(contentsOf: createdChildren)
+
+        do {
+            try await store.deleteReminder(id: source.id)
+        } catch {
+            let failureMessage = error.localizedDescription
+            await refresh()
+            errorMessage = failureMessage
+            return createdList
+        }
+
+        reminders.removeAll { $0.id == source.id }
+        if expandedReminderID == source.id {
+            expandedReminderID = nil
+        }
+        clearSelection()
+        selectedDestination = .project(createdList.id)
+        errorMessage = nil
+
+        let finalProjectTitle = candidateTitle
+        let createdListID = createdList.id
+        pendingCustomUndo = { [weak self] in
+            guard let self else { return }
+            let restoreDraft = ReminderDraft(
+                title: source.title,
+                listID: source.listID,
+                notesBody: source.notesBody,
+                checklist: source.checklist,
+                tags: source.tags,
+                dueDate: source.dueDate,
+                hasDueTime: source.hasDueTime,
+                startDate: source.startDate,
+                deadlineDate: source.deadlineDate,
+                priority: source.priority,
+                recurrenceRule: source.recurrenceRule,
+                url: source.url,
+                isCompleted: source.isCompleted,
+                completionDate: source.completionDate,
+                parentReminderID: source.parentReminderID
+            )
+            do {
+                let restored = try await self.store.createReminder(restoreDraft)
+                for var orig in originalSubtaskSnapshots {
+                    if orig.parentReminderID == source.stableLinkID || orig.parentReminderID == source.id {
+                        orig.parentReminderID = restored.stableLinkID
+                    }
+                    if let reverted = try? await self.store.updateReminder(orig),
+                       let idx = self.reminders.firstIndex(where: { $0.id == reverted.id }) {
+                        self.reminders[idx] = reverted
+                    }
+                }
+                try await self.store.deleteList(id: createdListID)
+                self.lists.removeAll { $0.id == createdListID }
+                self.reminders.removeAll { $0.listID == createdListID }
+                self.reminders.insert(restored, at: 0)
+                self.selectedDestination = previousDestination
+                self.selectSingle(id: restored.id)
+                self.errorMessage = nil
+                self.showToast(UndoToast(message: "已撤销转换为项目「\(finalProjectTitle)」"))
+            } catch {
+                self.errorMessage = error.localizedDescription
+                await self.refresh()
+            }
+        }
+        showToast(UndoToast(message: "已转换为项目「\(finalProjectTitle)」", canUndo: true), preserveCustomUndo: true)
+        return createdList
+    }
+
+    public func convertSelectedToProject() async {
+        let targets = activeSelectedIDs
+        guard targets.count == 1, let targetID = targets.first else { return }
+        _ = await convertReminderToProject(id: targetID)
     }
 
     public func setProjectSomeday(listID: String, isSomeday: Bool) async {
@@ -3605,7 +4389,7 @@ public final class AppState {
         }
 
         if selectedDestination == .project(proj.id) || selectedDestination == .project(relocated.id) {
-            selectedDestination = isAreaArchived(proj.areaName) ? .smart(.today) : .area(proj.areaName)
+            selectedDestination = (proj.hasArea && !isAreaArchived(proj.areaName)) ? .area(proj.areaName) : .smart(.today)
         }
         let targetID = relocated.id
         let title = proj.displayTitle
@@ -3652,7 +4436,7 @@ public final class AppState {
         }
 
         var targets: [ReminderList] = [proj]
-        if let parentGroup = areaGroup(named: proj.areaName) {
+        if proj.hasArea, let parentGroup = areaGroup(named: proj.areaName) {
             let hasActiveDirect = parentGroup.directLists.contains { !$0.isArchived }
             if !hasActiveDirect {
                 for archivedDirect in parentGroup.directLists where archivedDirect.isArchived && archivedDirect.allowsContentModifications {
@@ -4198,12 +4982,7 @@ public final class AppState {
             reminders.insert(created, at: 0)
             selectedReminderID = created.id
             errorMessage = nil
-            let listLabel: String
-            if let parent = list(for: created.listID) {
-                listLabel = parent.isProjectList ? "\(parent.areaName)/\(parent.displayTitle)" : parent.title
-            } else {
-                listLabel = "提醒事项"
-            }
+            let listLabel = list(for: created.listID)?.qualifiedDisplayTitle ?? "提醒事项"
             let msg = "已添加到「\(listLabel)」"
             recordUndo(description: msg, snapshots: [UndoSnapshot(previous: nil, after: created)])
             showToast(UndoToast(message: msg, canUndo: true))
@@ -4380,25 +5159,37 @@ public final class AppState {
     public func moveItem(id: String, toListID: String) async {
         guard var item = reminder(for: id), item.listID != toListID else { return }
         let previous = item
-        let targetName = list(for: toListID)?.title ?? "目标列表"
+        let targetName = list(for: toListID)?.qualifiedDisplayTitle ?? "目标列表"
+        let isTargetCategorized = !inboxListIDs.contains(toListID)
         item.listID = toListID
-        if !inboxListIDs.contains(toListID) {
+        if isTargetCategorized {
             item.setAnytimeTag(false)
         }
         if await saveItemResult(item) {
+            var snapshots = [UndoSnapshot(previous: previous, after: reminder(for: id) ?? item)]
+            await moveDescendants(
+                of: id,
+                toListID: toListID,
+                excluding: [id],
+                clearAnytimeIfCategorized: isTargetCategorized,
+                snapshots: &snapshots
+            )
             let msg = "已移动到「\(targetName)」"
             recordUndo(
                 description: msg,
-                snapshots: [UndoSnapshot(previous: previous, after: reminder(for: id) ?? item)]
+                snapshots: snapshots
             )
             showToast(UndoToast(message: msg, canUndo: true))
         }
     }
 
     public func deleteItem(id: String) async {
+        var snapshots: [UndoSnapshot] = []
+        await detachDirectChildren(of: [id], snapshots: &snapshots)
         guard let snap = await deleteItemInternal(id: id), let removed = snap.previous else { return }
+        snapshots.append(snap)
         let msg = "已删除「\(removed.title)」"
-        recordUndo(description: msg, snapshots: [snap])
+        recordUndo(description: msg, snapshots: snapshots)
         showToast(UndoToast(message: msg, undoItemID: id, previousItemState: removed, wasDeleted: true, canUndo: true))
     }
 
@@ -4482,7 +5273,8 @@ public final class AppState {
                     deadlineDate: target.deadlineDate,
                     priority: target.priority,
                     recurrenceRule: target.recurrenceRule,
-                    url: target.url
+                    url: target.url,
+                    parentReminderID: target.parentReminderID
                 )
                 do {
                     var created = try await store.createReminder(draft)

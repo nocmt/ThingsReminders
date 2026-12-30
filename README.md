@@ -13,7 +13,7 @@
   - **日历**：左右可拖拽分栏视图，叠加显示系统日历日程（支持日历筛选与快捷新建）。
   - **日志簿**：分页懒加载已完成事项，支持按标签筛选。
 - **分区与项目（纯文本原生列表映射）**
-  - 在原生 Apple 提醒事项中通过纯文本列表名表达层级：`分区`、`分区/项目`、`某天/分区/项目`、`已归档/...`，完全可读且可跨设备同步。
+  - 在原生 Apple 提醒事项中通过纯文本列表名表达层级：`分区`、`分区/项目`、`项目/独立项目`、`某天/分区/项目`、`已归档/...`，完全可读且可跨设备同步。
   - 侧边栏展示项目完成度饼图与分数（如 `1/2`），分区折叠箭头置于右侧，无丑陋默认滚动条。
   - 支持分区、项目与任务拖拽排序、跨区移动、右键合并项目、归档并移至原提醒事项最下方。
 - **时间安排与原生重复规则**
@@ -23,15 +23,16 @@
   - 默认全局快捷键 **`⌃⌥ Space`**（可在「文件 → 全局快速录入快捷键」菜单切换或停用），基于官方 `Carbon.HIToolbox`，**无需辅助功能 / 输入监控权限**。
   - 在任意应用或全屏空间唤起悬浮面板，**不会带出或闪出主窗口**，提交/关闭后自动恢复上一个应用焦点。
   - 快捷键配置直接保存在 Apple 提醒事项中，对应用内所有视图隐藏，支持重启保留与 iCloud 同步。
-- **多窗口、快捷键与导入**
+- **多窗口、快捷键、导入与更新检测**
   - 原生多窗口（`⌃⌘N`）、全套键盘快捷键（`⌘1`–`⌘7`、`⌘K`、`⌘S`、`⌘F`、`Space`、`⌘Return`、Markdown 排版、多步撤销/重做）。
   - 内置 **Things 3 导入**（`文件 → 从 Things 3 导入…`），通过官方 AppleScript/JXA 接口一键复制任务、结构、日期与标签到 Apple 提醒事项。
+  - 内置 **更新检测**（`ThingsReminders → 检查更新…` / 启动后后台静默检查 GitHub Releases），发现新版本时展示更新说明与 `.dmg` 下载入口。
 - **备注编解码（iCloud 同步友好）**
-  - 检查清单（`- [ ]` / `- [x]`）、标签（`#标签`）与截止日期（`[deadline:YYYY-MM-DD]`）直接存储在 `EKReminder.notes` 中，在系统「提醒事项」App 里同样清晰可读。
+  - 检查清单（`- [ ]` / `- [x]`）、子待办关联（`[parent:<ID>]`，每个子待办都是独立的 `EKReminder`，支持日期、截止、标签、优先级与备注）、标签（`#标签`）与截止日期（`[deadline:YYYY-MM-DD]`）直接存储在 `EKReminder.notes` 中，在系统「提醒事项」App 里同样清晰可读。
 
 ## 安装使用
 
-1. 前往 [Releases](https://github.com/wudanyang6/ThingsReminders/releases) 下载最新的 `ThingsReminders-1.0.0.dmg`。
+1. 前往 [Releases](https://github.com/wudanyang6/ThingsReminders/releases) 下载最新的 `ThingsReminders-<版本>.dmg`。
 2. 打开 DMG 并将 `ThingsReminders.app` 拖入「应用程序」文件夹。
 3. 首次启动若因 ad-hoc 签名触发 macOS Gatekeeper 提示，可**右键点击应用 → 打开**确认运行。
 4. 按提示授予「提醒事项」（以及可选的「日历」）访问权限即可使用。
@@ -48,8 +49,13 @@
 # 运行单元测试（Swift Testing）
 ./scripts/test.sh
 
-# 构建 Release .app 包
+# 构建 Release .app 包（自动推进 VERSION 补丁版本号）
 ./scripts/build-app.sh
+
+# 指定推进类型或保持当前版本构建
+./scripts/build-app.sh --bump minor
+./scripts/build-app.sh --bump major
+./scripts/build-app.sh --no-bump
 
 # 打包可分发的 .dmg 镜像
 ./scripts/package-dmg.sh

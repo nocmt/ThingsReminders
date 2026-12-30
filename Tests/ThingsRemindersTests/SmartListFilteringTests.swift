@@ -40,6 +40,7 @@ final class MockRemindersStore: RemindersStoreProtocol {
         if let failCreateError { throw failCreateError }
         let item = ReminderItem(
             id: UUID().uuidString,
+            parentReminderID: draft.parentReminderID,
             listID: draft.listID ?? lists.first?.id ?? "inbox",
             title: draft.title,
             notesBody: draft.notesBody,

@@ -11,7 +11,7 @@ struct CalendarPageView: View {
     }
 
     @Bindable var state: AppState
-    let taskRow: (ReminderItem) -> AnyView
+    let taskRow: (TaskDisplayEntry) -> AnyView
 
     @State private var mode: CalendarMode = .month
     @State private var displayedMonth: Date
@@ -52,7 +52,7 @@ struct CalendarPageView: View {
         CalendarGridHelper.mondayFirstCalendar(basedOn: .current)
     }
 
-    init(state: AppState, taskRow: @escaping (ReminderItem) -> AnyView) {
+    init(state: AppState, taskRow: @escaping (TaskDisplayEntry) -> AnyView) {
         self.state = state
         self.taskRow = taskRow
         let cal = CalendarGridHelper.mondayFirstCalendar(basedOn: .current)
@@ -318,25 +318,15 @@ struct CalendarPageView: View {
                                             .padding(.horizontal, 16)
                                             .padding(.top, 48)
                                         } else {
-                                            ForEach(selectedItems) { item in
-                                                taskRow(item)
-                                                    .id(item.id)
+                                            ForEach(state.displayEntries(for: selectedItems, includeCompletedChildren: state.showCompletedInUserList)) { entry in
+                                                taskRow(entry)
+                                                    .id(entry.id)
                                             }
                                             .padding(.top, selectedEvents.isEmpty ? 6 : 0)
                                         }
-
-                                        // Tap target below list items to collapse expanded card
-                                        Color.clear
-                                            .frame(maxWidth: .infinity, minHeight: 56)
-                                            .contentShape(Rectangle())
-                                            .onTapGesture {
-                                                if state.expandedReminderID != nil {
-                                                    state.saveAndCloseExpandedCard()
-                                                }
-                                            }
                                     }
                                     .padding(.horizontal, 8)
-                                    .padding(.bottom, 20)
+                                    .padding(.bottom, 56)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .appScrollBarStyle(.slimOverlay)
                                 }
@@ -763,6 +753,14 @@ struct CalendarPageView: View {
     private func selectDay(_ day: Date) {
         let target = calendar.startOfDay(for: day)
         if !calendar.isDate(state.calendarSelectedDate, inSameDayAs: target) {
+            if let expandedID = state.expandedReminderID {
+                if let win = NSApp.keyWindow,
+                   ExpandedCardAnchorRegistry.shared.commitAndCollapse(for: win, reminderID: expandedID) {
+                    // Saved and collapsed synchronously before switching days.
+                } else {
+                    state.expandedReminderID = nil
+                }
+            }
             state.clearSelection()
             state.calendarSelectedDate = target
         }

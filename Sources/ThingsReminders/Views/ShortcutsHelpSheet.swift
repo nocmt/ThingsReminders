@@ -28,6 +28,7 @@ struct ShortcutsHelpSheet: View {
             ShortcutItem(action: "新建项目", keys: "⌥⌘ N"),
             ShortcutItem(action: "新建分区（提醒事项列表）", keys: "⇧⌥⌘ N"),
             ShortcutItem(action: "添加检查清单子项", keys: "⇧⌘ C"),
+            ShortcutItem(action: "添加子待办事项", keys: "⌥⌘ C"),
         ]),
         ShortcutGroup(title: "编辑与选择", items: [
             ShortcutItem(action: "展开编辑选中项", keys: "Return"),
@@ -35,6 +36,7 @@ struct ShortcutsHelpSheet: View {
             ShortcutItem(action: "标记完成 / 重新打开", keys: "⌘ K"),
             ShortcutItem(action: "标记取消（或 ⌥ 点击复选框）", keys: "⌥⌘ K"),
             ShortcutItem(action: "复制一份待办", keys: "⌘ D"),
+            ShortcutItem(action: "将待办转换为项目", keys: "⇧⌘ P"),
             ShortcutItem(action: "复制待办标题", keys: "⌘ C"),
             ShortcutItem(action: "将已复制项移动到当前列表", keys: "⌥⌘ V"),
             ShortcutItem(action: "删除选中项", keys: "⌘ ⌫ / ⌫"),

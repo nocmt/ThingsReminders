@@ -9,6 +9,7 @@ public final class SharedAppBridge {
     public var copiedReminderIDs: [String] = []
     public var activeDragKind: DragKind?
     public var collapsedAreaIDs: Set<String> = []
+    public var collapsedSubtaskParentIDs: Set<String> = []
     public var isArchivedSectionExpanded: Bool = false
     public var manualAreaOrder: [String] = []
     public var manualProjectOrderByArea: [String: [String]] = [:]
@@ -32,6 +33,20 @@ public final class SharedAppBridge {
     @ObservationIgnored public var onGlobalQuickEntryHotkeyChanged: (@MainActor (GlobalQuickEntryHotkey) -> Void)?
     @ObservationIgnored public var onPersistGlobalQuickEntryHotkey: (@MainActor (GlobalQuickEntryHotkey) -> Void)?
     @ObservationIgnored public var onRequestGlobalQuickEntry: (@MainActor () -> Void)?
+
+    public var currentAppVersion: String = "1.0.0"
+    public var updateState: UpdateCheckState = .idle
+    public var dismissedUpdateBannerVersion: String?
+    @ObservationIgnored public var onCheckForUpdates: (@MainActor (Bool) -> Void)?
+    @ObservationIgnored public var onOpenUpdateWindow: (@MainActor () -> Void)?
+
+    public var visibleUpdateBannerRelease: AppReleaseInfo? {
+        guard let release = updateState.availableRelease,
+              dismissedUpdateBannerVersion != release.version else {
+            return nil
+        }
+        return release
+    }
 
     public var hiddenSystemCalendarIDs: Set<String> = []
     public var hasAttemptedCalendarAuthPrompt: Bool = false

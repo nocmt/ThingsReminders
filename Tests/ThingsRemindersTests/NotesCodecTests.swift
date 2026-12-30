@@ -215,4 +215,45 @@ struct NotesCodecTests {
         #expect(renamed.contains("#509CFF"))
         #expect(renamed.contains("任务 #newTag 和 #newTag 和 #older"))
     }
+
+    @Test func notesLinkDetectorFindsURLsMarkdownEmailsAndAvoidsFilenameFalsePositives() {
+        let sample = """
+        看这里：https://github.com/wudanyang6/ThingsReminders，谢谢
+        旧链接 http://example.com/path?a=1&b=2!
+        维基 https://en.wikipedia.org/wiki/Swift_(programming_language)
+        官网 www.example.com/docs）
+        邮箱 user@example.com 和 mailto:help@example.org
+        Markdown [项目主页](https://github.com/wudanyang6/ThingsReminders/releases)
+        忽略文件 AppState.swift README.md build.sh script.py
+        """
+
+        let links = NotesLinkDetector.detectLinks(in: sample)
+        let urls = links.map(\.url.absoluteString)
+        #expect(urls == [
+            "https://github.com/wudanyang6/ThingsReminders",
+            "http://example.com/path?a=1&b=2",
+            "https://en.wikipedia.org/wiki/Swift_(programming_language)",
+            "https://www.example.com/docs",
+            "mailto:user@example.com",
+            "mailto:help@example.org",
+            "https://github.com/wudanyang6/ThingsReminders/releases",
+        ])
+
+        // Ensure Markdown link doesn't duplicate inner URL
+        #expect(links.filter { $0.url.absoluteString.contains("/releases") }.count == 1)
+        #expect(links.first { $0.url.absoluteString.contains("/releases") }?.displayText == "项目主页")
+
+        // Ensure filenames were not turned into links
+        #expect(!urls.contains { $0.lowercased().contains("appstate.swift") || $0.lowercased().contains("readme.md") || $0.lowercased().contains("build.sh") || $0.lowercased().contains("script.py") })
+
+        // Ensure AttributedString carries link attributes
+        let attributed = NotesLinkDetector.attributedString(from: sample)
+        var attributedLinks: [String] = []
+        for run in attributed.runs {
+            if let link = run.link {
+                attributedLinks.append(link.absoluteString)
+            }
+        }
+        #expect(attributedLinks == urls)
+    }
 }

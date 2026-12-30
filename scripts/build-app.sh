@@ -13,7 +13,11 @@ ICONSET_DIR="$BUILD_DIR/AppIcon.iconset"
 BUILD_CONFIG="release"
 SIGN_IDENTITY=""
 BUNDLE_ID="com.local.ThingsReminders"
-APP_VERSION="1.0.0"
+VERSION_FILE="$ROOT_DIR/VERSION"
+EXPLICIT_VERSION=""
+BUMP_KIND="patch"
+BUMP_EXPLICIT=0
+NO_BUMP=0
 SKIP_ICON=0
 INSTALL_APP=0
 RUN_TESTS=0
@@ -27,12 +31,74 @@ Options:
   --release               Build release configuration (default)
   --sign-identity <id>    Code signing identity name or SHA-1 hash
   --bundle-id <id>        CFBundleIdentifier (default: com.local.ThingsReminders)
-  --version <ver>         CFBundleShortVersionString (default: 1.0.0)
+  --version <ver>         Set explicit CFBundleShortVersionString (updates VERSION unless --no-bump)
+  --bump <kind>           Auto-bump component: patch (default), minor, or major
+  --no-bump               Build current VERSION without advancing or writing VERSION
   --skip-icon             Skip regenerating AppIcon.icns (preserves existing icon if present)
   --install               Copy built .app bundle to /Applications
   --test                  Run scripts/test.sh before building
   -h, --help              Show this help message and exit
 USAGE
+}
+
+read_current_version() {
+  if [[ -f "$VERSION_FILE" ]]; then
+    local raw=""
+    raw="$(tr -d '[:space:]' < "$VERSION_FILE")"
+    raw="${raw#v}"
+    raw="${raw#V}"
+    if [[ -n "$raw" ]]; then
+      printf '%s' "$raw"
+      return 0
+    fi
+  fi
+  printf '1.0.0'
+}
+
+bump_semver() {
+  local ver="$1"
+  local kind="$2"
+  local core="${ver%%-*}"
+  core="${core%%+*}"
+  if [[ ! "$core" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+    echo "ERROR: Cannot bump version '$ver' (expected MAJOR.MINOR.PATCH)" >&2
+    exit 1
+  fi
+  local major=$((10#${BASH_REMATCH[1]}))
+  local minor=$((10#${BASH_REMATCH[2]}))
+  local patch=$((10#${BASH_REMATCH[3]}))
+  case "$kind" in
+    patch)
+      patch=$((patch + 1))
+      ;;
+    minor)
+      minor=$((minor + 1))
+      patch=0
+      ;;
+    major)
+      major=$((major + 1))
+      minor=0
+      patch=0
+      ;;
+    *)
+      echo "ERROR: Invalid --bump value '$kind' (expected: patch, minor, or major)" >&2
+      exit 1
+      ;;
+  esac
+  printf '%d.%d.%d' "$major" "$minor" "$patch"
+}
+
+extract_bundle_version() {
+  local ver="$1"
+  local core="${ver%%-*}"
+  core="${core%%+*}"
+  if [[ "$core" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+    printf '%d.%d.%d' "$((10#${BASH_REMATCH[1]}))" "$((10#${BASH_REMATCH[2]}))" "$((10#${BASH_REMATCH[3]}))"
+  elif [[ "$core" =~ ^([0-9]+)\.([0-9]+)$ ]]; then
+    printf '%d.%d.0' "$((10#${BASH_REMATCH[1]}))" "$((10#${BASH_REMATCH[2]}))"
+  else
+    printf '1.0.0'
+  fi
 }
 
 xml_escape() {
@@ -141,8 +207,21 @@ while [[ $# -gt 0 ]]; do
         echo "ERROR: --version requires a value" >&2
         exit 1
       fi
-      APP_VERSION="$2"
+      EXPLICIT_VERSION="$2"
       shift 2
+      ;;
+    --bump)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "ERROR: --bump requires a value (patch, minor, or major)" >&2
+        exit 1
+      fi
+      BUMP_KIND="$2"
+      BUMP_EXPLICIT=1
+      shift 2
+      ;;
+    --no-bump)
+      NO_BUMP=1
+      shift
       ;;
     --skip-icon)
       SKIP_ICON=1
@@ -169,6 +248,48 @@ while [[ $# -gt 0 ]]; do
 done
 
 cd "$ROOT_DIR"
+
+if [[ "$BUMP_EXPLICIT" -eq 1 && "$NO_BUMP" -eq 1 ]]; then
+  echo "ERROR: --bump cannot be combined with --no-bump" >&2
+  exit 1
+fi
+if [[ "$BUMP_EXPLICIT" -eq 1 && -n "$EXPLICIT_VERSION" ]]; then
+  echo "ERROR: --bump cannot be combined with --version" >&2
+  exit 1
+fi
+case "$BUMP_KIND" in
+  patch|minor|major) ;;
+  *)
+    echo "ERROR: Invalid --bump value '$BUMP_KIND' (expected: patch, minor, or major)" >&2
+    exit 1
+    ;;
+esac
+
+PREVIOUS_VERSION="$(read_current_version)"
+SHOULD_WRITE_VERSION=0
+if [[ -n "$EXPLICIT_VERSION" ]]; then
+  CLEAN_VERSION="${EXPLICIT_VERSION#v}"
+  CLEAN_VERSION="${CLEAN_VERSION#V}"
+  if [[ ! "$CLEAN_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.-]+)?$ ]]; then
+    echo "ERROR: Invalid --version value '$EXPLICIT_VERSION'" >&2
+    exit 1
+  fi
+  APP_VERSION="$CLEAN_VERSION"
+  SHOULD_WRITE_VERSION=$((1 - NO_BUMP))
+elif [[ "$NO_BUMP" -eq 1 ]]; then
+  APP_VERSION="$PREVIOUS_VERSION"
+  SHOULD_WRITE_VERSION=0
+else
+  APP_VERSION="$(bump_semver "$PREVIOUS_VERSION" "$BUMP_KIND")"
+  SHOULD_WRITE_VERSION=1
+fi
+BUNDLE_VERSION="$(extract_bundle_version "$APP_VERSION")"
+
+if [[ "$APP_VERSION" == "$PREVIOUS_VERSION" ]]; then
+  echo "==> Version: $APP_VERSION (unchanged)"
+else
+  echo "==> Version: $PREVIOUS_VERSION -> $APP_VERSION"
+fi
 
 # Prefer MacOSX26.5.sdk when CommandLineTools lacks SwiftUIMacros for macOS 27's @State macro.
 select_sdkroot
@@ -312,6 +433,7 @@ fi
 
 BUNDLE_ID_XML="$(xml_escape "$BUNDLE_ID")"
 APP_VERSION_XML="$(xml_escape "$APP_VERSION")"
+BUNDLE_VERSION_XML="$(xml_escape "$BUNDLE_VERSION")"
 
 echo "==> Writing Info.plist..."
 cat > "$CONTENTS/Info.plist" <<PLIST
@@ -354,7 +476,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>${BUNDLE_VERSION_XML}</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key>
@@ -387,6 +509,11 @@ echo "==> Code signing with identity: $SIGN_IDENTITY..."
 codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
 
+if [[ "$SHOULD_WRITE_VERSION" -eq 1 ]]; then
+  printf '%s\n' "$APP_VERSION" > "$VERSION_FILE"
+  echo "==> Updated $VERSION_FILE to $APP_VERSION"
+fi
+
 if [[ "$INSTALL_APP" -eq 1 ]]; then
   INSTALL_DEST="/Applications/$APP_NAME.app"
   echo "==> Installing to $INSTALL_DEST..."
@@ -395,4 +522,4 @@ if [[ "$INSTALL_APP" -eq 1 ]]; then
   echo "==> Installed at: $INSTALL_DEST"
 fi
 
-echo "==> Done! App bundle created at: $APP_BUNDLE"
+echo "==> Done! App bundle created at: $APP_BUNDLE (version $APP_VERSION)"

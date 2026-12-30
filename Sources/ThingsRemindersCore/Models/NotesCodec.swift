@@ -5,17 +5,20 @@ public struct ParsedNotes: Equatable, Sendable {
     public var checklist: [ChecklistItem]
     public var tags: [String]
     public var deadlineDate: Date?
+    public var parentReminderID: String?
 
     public init(
         body: String = "",
         checklist: [ChecklistItem] = [],
         tags: [String] = [],
-        deadlineDate: Date? = nil
+        deadlineDate: Date? = nil,
+        parentReminderID: String? = nil
     ) {
         self.body = body
         self.checklist = checklist
         self.tags = tags
         self.deadlineDate = deadlineDate
+        self.parentReminderID = parentReminderID
     }
 }
 
@@ -40,6 +43,11 @@ public enum NotesCodec {
 
     private static let deadlineRegex = try! NSRegularExpression(
         pattern: #"^\s*\[deadline:(\d{4}-\d{2}-\d{2})\]\s*$"#,
+        options: []
+    )
+
+    private static let parentRegex = try! NSRegularExpression(
+        pattern: #"^\s*\[parent:([^\s\]]+)\]\s*$"#,
         options: []
     )
 
@@ -106,6 +114,7 @@ public enum NotesCodec {
         var tags: [String] = []
         var seenTagsLowercased: Set<String> = []
         var deadlineDate: Date?
+        var parentReminderID: String?
 
         func appendTag(_ rawTag: String) {
             let trimmed = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -143,6 +152,14 @@ public enum NotesCodec {
                         let rawDate = nsLine.substring(with: deadlineMatch.range(at: 1))
                         if deadlineDate == nil, let parsed = parseDeadlineDate(rawDate) {
                             deadlineDate = parsed
+                        }
+                        continue
+                    }
+
+                    if let parentMatch = parentRegex.firstMatch(in: line, options: [], range: fullRange) {
+                        let rawParent = nsLine.substring(with: parentMatch.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if parentReminderID == nil, !rawParent.isEmpty {
+                            parentReminderID = rawParent
                         }
                         continue
                     }
@@ -196,7 +213,8 @@ public enum NotesCodec {
             body: body,
             checklist: checklist,
             tags: tags,
-            deadlineDate: deadlineDate
+            deadlineDate: deadlineDate,
+            parentReminderID: parentReminderID
         )
     }
 
@@ -204,7 +222,8 @@ public enum NotesCodec {
         body: String,
         checklist: [ChecklistItem],
         tags: [String],
-        deadlineDate: Date? = nil
+        deadlineDate: Date? = nil,
+        parentReminderID: String? = nil
     ) -> String? {
         var sections: [String] = []
 
@@ -232,6 +251,13 @@ public enum NotesCodec {
 
         if let deadlineDate {
             sections.append("[deadline:\(formatDeadlineDate(deadlineDate))]")
+        }
+
+        if let parentReminderID {
+            let cleanParent = parentReminderID.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanParent.isEmpty {
+                sections.append("[parent:\(cleanParent)]")
+            }
         }
 
         let inlineTagsLowercased = extractInlineTagsLowercased(from: trimmedBody)

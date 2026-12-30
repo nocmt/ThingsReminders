@@ -16,6 +16,7 @@ struct SidebarView: View {
     @State private var dropTargetedAreaName: String?
     @State private var dropTargetedProjectID: String?
     @State private var dropTargetedProjectBottomArea: String?
+    @State private var isDropTargetedStandaloneProjectBottom = false
     @State private var isDropTargetedAreaBottom = false
     @State private var draggedProjectID: String?
     @State private var draggedAreaName: String?
@@ -23,6 +24,7 @@ struct SidebarView: View {
     @State private var autoExpandTask: Task<Void, Never>?
 
     var body: some View {
+        let standaloneProjects = state.standaloneProjects
         let activeAreas = state.areaGroups
         let selectedDestination = state.selectedDestination
         let collapsedAreaIDs = state.collapsedAreaIDs
@@ -97,6 +99,21 @@ struct SidebarView: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 4)
 
+                    // Standalone (area-less) Projects (backed by "项目/<名称>" native lists)
+                    ForEach(Array(standaloneProjects.enumerated()), id: \.element.id) { index, proj in
+                        standaloneProjectRow(
+                            proj,
+                            index: index,
+                            standaloneProjects: standaloneProjects,
+                            activeAreas: activeAreas,
+                            selectedDestination: selectedDestination
+                        )
+                    }
+
+                    if standaloneProjects.count > 1 {
+                        standaloneProjectBottomDropZone(lastProjectID: standaloneProjects.last?.id)
+                    }
+
                     // Areas with nested collapsible Projects (backed by "分区/项目" native lists)
                     ForEach(Array(activeAreas.enumerated()), id: \.element.id) { index, area in
                         areaSection(
@@ -128,6 +145,48 @@ struct SidebarView: View {
             }
             .scrollIndicators(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if let release = state.bridge.visibleUpdateBannerRelease {
+                HStack(spacing: 6) {
+                    Button {
+                        state.bridge.onOpenUpdateWindow?()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(ThingsTheme.accentBlue)
+                            Text("发现新版本 v\(release.version)")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        state.bridge.dismissedUpdateBannerVersion = release.version
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 16, height: 16)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("暂不提醒")
+                    .accessibilityLabel("关闭更新提示")
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(ThingsTheme.accentBlue.opacity(0.11))
+                )
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
+            }
 
             Divider().background(ThingsTheme.hairline)
 
@@ -181,6 +240,7 @@ struct SidebarView: View {
                 || dropTargetedAreaName != nil
                 || dropTargetedProjectID != nil
                 || dropTargetedProjectBottomArea != nil
+                || isDropTargetedStandaloneProjectBottom
                 || isDropTargetedAreaBottom
             ) {
                 clearDragState()
@@ -199,6 +259,7 @@ struct SidebarView: View {
         dropTargetedAreaName = nil
         dropTargetedProjectID = nil
         dropTargetedProjectBottomArea = nil
+        isDropTargetedStandaloneProjectBottom = false
         isDropTargetedAreaBottom = false
         cancelAutoExpand()
     }
@@ -214,9 +275,10 @@ struct SidebarView: View {
         case .area(let areaName):
             return areaName
         case .project(let listID):
-            return state.projectList(for: listID)?.areaName
+            let area = state.projectList(for: listID)?.areaName
+            return (area?.isEmpty == false) ? area : nil
         case .smart:
-            return state.areaGroups.first?.name
+            return nil
         }
     }
 
@@ -572,6 +634,227 @@ struct SidebarView: View {
         }
     }
 
+    private func standaloneProjectBottomDropZone(lastProjectID: String?) -> some View {
+        Color.clear
+            .frame(height: 10)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .overlay(alignment: .top) {
+                if isDropTargetedStandaloneProjectBottom {
+                    areaInsertionLine
+                        .offset(y: 1)
+                }
+            }
+            .dropDestination(for: String.self) { payloads, _ in
+                defer { clearDragState() }
+                guard let raw = payloads.first,
+                      !raw.hasPrefix(Self.areaDragPrefix),
+                      let payload = DragPayload.parse(raw),
+                      case .project(let sourceID) = payload,
+                      let source = state.projectList(for: sourceID),
+                      !source.hasArea,
+                      sourceID != lastProjectID else {
+                    return false
+                }
+                state.reorderProject(id: sourceID, beforeID: nil, inArea: nil)
+                return true
+            } isTargeted: { targeted in
+                if targeted,
+                   draggedAreaName == nil,
+                   let sourceID = draggedProjectID,
+                   let source = state.projectList(for: sourceID),
+                   !source.hasArea,
+                   sourceID != lastProjectID {
+                    isDropTargetedStandaloneProjectBottom = true
+                } else if isDropTargetedStandaloneProjectBottom {
+                    isDropTargetedStandaloneProjectBottom = false
+                }
+            }
+    }
+
+    private func standaloneProjectRow(
+        _ proj: ReminderList,
+        index projIndex: Int,
+        standaloneProjects: [ReminderList],
+        activeAreas: [AreaGroup],
+        selectedDestination: SidebarDestination
+    ) -> some View {
+        let isSelected = selectedDestination == .project(proj.id)
+        let progress = state.listProgress(for: proj.id)
+        let isDropTarget = dropTargetedProjectID == proj.id
+        let draggedProject = draggedProjectID.flatMap { state.projectList(for: $0) }
+        let isOptionHeld = NSEvent.modifierFlags.contains(.option)
+        let isStandaloneReorder = isDropTarget
+            && draggedAreaName == nil
+            && draggedProject != nil
+            && draggedProject!.id != proj.id
+            && !draggedProject!.hasArea
+            && !isOptionHeld
+        let isContentDropTarget = isDropTarget && !isStandaloneReorder
+        let isProjectMoveDown: Bool = {
+            guard isStandaloneReorder,
+                  let sourceID = draggedProject?.id,
+                  let sourceIndex = standaloneProjects.firstIndex(where: { $0.id == sourceID }) else {
+                return false
+            }
+            return sourceIndex < projIndex
+        }()
+        let siblingProjects = standaloneProjects.filter { $0.id != proj.id }
+
+        return HStack(spacing: 9) {
+            CircularProgressPie(
+                completed: progress.completed,
+                total: progress.total,
+                color: Color(hex: proj.colorHex),
+                size: 14
+            )
+            .frame(width: 18)
+
+            Text(proj.displayTitle)
+                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 4)
+
+            ProjectProgressBadge(
+                completed: progress.completed,
+                total: progress.total,
+                color: Color(hex: proj.colorHex),
+                style: .fraction
+            )
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(isContentDropTarget ? ThingsTheme.accentBlue.opacity(0.14) : (isSelected ? ThingsTheme.sidebarSelectedBackground : Color.clear))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(ThingsTheme.accentBlue, lineWidth: isContentDropTarget ? 1.5 : 0)
+        )
+        .overlay(alignment: isProjectMoveDown ? .bottom : .top) {
+            if isStandaloneReorder {
+                areaInsertionLine
+                    .offset(y: isProjectMoveDown ? 1 : -1)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            state.selectedDestination = .project(proj.id)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .help("苹果提醒事项列表：\(proj.title)")
+        .onDrag {
+            state.bridge.activeDragKind = .project
+            draggedProjectID = proj.id
+            draggedAreaName = nil
+            return NSItemProvider(object: DragPayload.project(proj.id).encoded as NSString)
+        } preview: {
+            HStack(spacing: 6) {
+                CircularProgressPie(
+                    completed: progress.completed,
+                    total: progress.total,
+                    color: Color(hex: proj.colorHex),
+                    size: 13,
+                    isDecorative: true
+                )
+                Text(proj.displayTitle)
+                    .font(.system(size: 12.5, weight: .medium))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 6).fill(ThingsTheme.canvasBackground))
+        }
+        .dropDestination(for: String.self) { payloads, _ in
+            defer { clearDragState() }
+            guard let raw = payloads.first,
+                  !raw.hasPrefix(Self.areaDragPrefix),
+                  let payload = DragPayload.parse(raw) else { return false }
+            switch payload {
+            case .project(let sourceID):
+                guard sourceID != proj.id, let source = state.projectList(for: sourceID) else {
+                    return false
+                }
+                if !source.hasArea {
+                    if NSEvent.modifierFlags.contains(.option) {
+                        Task { @MainActor in
+                            await state.handleDrop(payload, ontoProject: proj.id)
+                        }
+                    } else {
+                        state.reorderProject(moving: sourceID, to: proj.id, inArea: nil)
+                    }
+                } else {
+                    Task { @MainActor in
+                        await state.moveProject(listID: sourceID, toAreaName: nil)
+                        state.reorderProject(moving: sourceID, to: proj.id, inArea: nil)
+                    }
+                }
+                return true
+            case .tasks:
+                Task { @MainActor in
+                    await state.handleDrop(payload, ontoProject: proj.id)
+                }
+                return true
+            }
+        } isTargeted: { targeted in
+            if targeted {
+                guard draggedAreaName == nil, draggedProjectID != proj.id else {
+                    if dropTargetedProjectID == proj.id { dropTargetedProjectID = nil }
+                    return
+                }
+                dropTargetedProjectID = proj.id
+            } else if dropTargetedProjectID == proj.id {
+                dropTargetedProjectID = nil
+            }
+        }
+        .contextMenu {
+            Button("在新窗口中打开") {
+                openWindow(id: "main", value: WindowOpenRequest(destination: .project(proj.id)))
+            }
+            if proj.allowsContentModifications {
+                Button("移到某天") {
+                    Task { await state.setProjectSomeday(listID: proj.id, isSomeday: true) }
+                }
+                Button("归档项目") {
+                    Task { await state.archiveProject(listID: proj.id) }
+                }
+                if !siblingProjects.isEmpty {
+                    Menu("合并到项目") {
+                        ForEach(siblingProjects) { target in
+                            Button(target.displayTitle) {
+                                state.requestMergeProject(sourceListID: proj.id, into: target.id)
+                            }
+                        }
+                    }
+                }
+            }
+            if !activeAreas.isEmpty {
+                Menu("移动到分区") {
+                    ForEach(activeAreas) { area in
+                        Button(area.name) {
+                            Task { await state.moveProject(listID: proj.id, toAreaName: area.name) }
+                        }
+                    }
+                }
+            }
+            if proj.allowsContentModifications {
+                Button("编辑项目…") {
+                    state.projectListBeingEdited = proj
+                }
+                Divider()
+                Button("删除项目", role: .destructive) {
+                    Task { await state.deleteProject(listID: proj.id) }
+                }
+            }
+        }
+    }
+
     private func projectBottomDropZone(area: AreaGroup) -> some View {
         let lastProjectID = area.projectLists.last?.id
         let isTargeted = dropTargetedProjectBottomArea == area.name
@@ -783,8 +1066,16 @@ struct SidebarView: View {
                     }
                 }
             }
-            if activeAreas.count > 1 {
+            if proj.allowsContentModifications || activeAreas.count > 1 {
                 Menu("移动到分区") {
+                    if proj.allowsContentModifications && proj.hasArea {
+                        Button("无分区（独立项目）") {
+                            Task { await state.moveProject(listID: proj.id, toAreaName: nil) }
+                        }
+                        if activeAreas.contains(where: { $0.name != proj.areaName }) {
+                            Divider()
+                        }
+                    }
                     ForEach(activeAreas) { area in
                         if area.name != proj.areaName {
                             Button(area.name) {
@@ -980,7 +1271,7 @@ struct SidebarView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                if showAreaSubtitle {
+                if showAreaSubtitle && proj.hasArea {
                     Text(proj.areaName)
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
@@ -1228,6 +1519,7 @@ struct ProjectEditorSheet: View {
 }
 
 struct NewProjectSheet: View {
+    private static let noAreaTag = "__NO_AREA__"
     private static let newAreaTag = "__NEW_AREA__"
 
     @Bindable var state: AppState
@@ -1242,15 +1534,20 @@ struct NewProjectSheet: View {
         let initial: String
         if let defaultAreaName, !defaultAreaName.isEmpty, !state.isAreaArchived(defaultAreaName) {
             initial = defaultAreaName
-        } else if let first = state.areaGroups.first?.name {
-            initial = first
         } else {
-            initial = Self.newAreaTag
+            initial = Self.noAreaTag
         }
         _selectedAreaSelection = State(initialValue: initial)
     }
 
+    private var isNoAreaSelected: Bool {
+        selectedAreaSelection == Self.noAreaTag
+    }
+
     private var resolvedAreaName: String {
+        if isNoAreaSelected {
+            return ""
+        }
         if selectedAreaSelection == Self.newAreaTag {
             return ReminderList.sanitizedAreaName(customAreaName)
         }
@@ -1258,7 +1555,8 @@ struct NewProjectSheet: View {
     }
 
     private var canCreate: Bool {
-        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !resolvedAreaName.isEmpty
+        let hasTitle = !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return hasTitle && (isNoAreaSelected || !resolvedAreaName.isEmpty)
     }
 
     var body: some View {
@@ -1280,6 +1578,8 @@ struct NewProjectSheet: View {
 
             let activeAreas = state.areaGroups
             Picker("所属分区", selection: $selectedAreaSelection) {
+                Text("无分区（独立项目）").tag(Self.noAreaTag)
+                Divider()
                 ForEach(activeAreas) { area in
                     Text(area.name).tag(area.name)
                 }
@@ -1299,7 +1599,7 @@ struct NewProjectSheet: View {
                 )
             }
 
-            let previewArea = resolvedAreaName.isEmpty ? "分区" : resolvedAreaName
+            let previewArea = isNoAreaSelected ? "" : (resolvedAreaName.isEmpty ? "分区" : resolvedAreaName)
             let previewTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
             Text("在提醒事项中保存为：\(ReminderList.formattedProjectListTitle(area: previewArea, project: previewTitle.isEmpty ? "项目名" : previewTitle))")
                 .font(.system(size: 11.5))
@@ -1324,9 +1624,14 @@ struct NewProjectSheet: View {
 
     private func createAndDismiss() {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let area = resolvedAreaName
-        guard !trimmed.isEmpty, !area.isEmpty else { return }
-        Task { await state.createProject(title: trimmed, inAreaName: area) }
+        guard !trimmed.isEmpty else { return }
+        if isNoAreaSelected {
+            Task { await state.createProject(title: trimmed, inAreaName: nil) }
+        } else {
+            let area = resolvedAreaName
+            guard !area.isEmpty else { return }
+            Task { await state.createProject(title: trimmed, inAreaName: area) }
+        }
         dismiss()
     }
 }

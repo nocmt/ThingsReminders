@@ -161,10 +161,12 @@ struct QuickEntrySheet: View {
                         .padding(.leading, 4)
                         .allowsHitTesting(false)
                 }
-                TextEditor(text: $notes)
-                    .font(.system(size: 12.5))
-                    .scrollContentBackground(.hidden)
-                    .frame(height: 68)
+                LinkAwareNotesEditor(
+                    text: $notes,
+                    font: .systemFont(ofSize: 12.5),
+                    minHeight: 68,
+                    maxHeight: 68
+                )
             }
             .padding(6)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.07)))
@@ -181,7 +183,7 @@ struct QuickEntrySheet: View {
                     if !state.allProjectLists.isEmpty {
                         Divider()
                         ForEach(state.allProjectLists) { proj in
-                            Text("项目 · \(proj.areaName)/\(proj.displayTitle)").tag("project:\(proj.id)")
+                            Text("项目 · \(proj.qualifiedDisplayTitle)").tag("project:\(proj.id)")
                         }
                     }
                 }

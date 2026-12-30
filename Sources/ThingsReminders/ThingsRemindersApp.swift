@@ -80,7 +80,21 @@ private struct AppCommands: Commands {
         }
     }
 
+    private var updateMenuItemTitle: String {
+        if let release = sharedBridge.updateState.availableRelease {
+            return "发现新版本 v\(release.version)…"
+        }
+        return "检查更新…"
+    }
+
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Divider()
+            Button(updateMenuItemTitle) {
+                sharedBridge.onCheckForUpdates?(true)
+            }
+        }
+
         CommandGroup(replacing: .undoRedo) {
             Button("撤销") {
                 if NSApp.keyWindow?.firstResponder is NSTextView {
@@ -161,9 +175,10 @@ private struct AppCommands: Commands {
                 case .area(let areaName):
                     state.newProjectAreaName = areaName
                 case .project(let listID):
-                    state.newProjectAreaName = state.projectList(for: listID)?.areaName
+                    let area = state.projectList(for: listID)?.areaName
+                    state.newProjectAreaName = (area?.isEmpty == false) ? area : nil
                 case .smart:
-                    state.newProjectAreaName = state.areaGroups.first?.name
+                    state.newProjectAreaName = nil
                 }
                 state.isNewProjectSheetPresented = true
             }
@@ -213,6 +228,26 @@ private struct AppCommands: Commands {
                 Task { await state.duplicateSelected() }
             }
             .keyboardShortcut("d", modifiers: .command)
+            .disabled(!canActOnSelection)
+
+            Button("转换为项目") {
+                guard canActOnSelection, let state = activeState, state.activeSelectedIDs.count == 1 else { return }
+                Task { await state.convertSelectedToProject() }
+            }
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+            .disabled(!canActOnSelection || activeState?.activeSelectedIDs.count != 1)
+
+            Button("添加子待办…") {
+                guard canActOnSelection, let state = activeState else { return }
+                state.requestAddSubtaskToSelected()
+            }
+            .keyboardShortcut("c", modifiers: [.command, .option])
+            .disabled(!canActOnSelection)
+
+            Button("移出为独立待办") {
+                guard canActOnSelection, let state = activeState else { return }
+                Task { await state.detachSelectedFromParent() }
+            }
             .disabled(!canActOnSelection)
 
             Divider()
@@ -483,6 +518,16 @@ private struct AppCommands: Commands {
                 activeState?.isShortcutsHelpPresented = true
             }
             .keyboardShortcut("/", modifiers: [.command, .shift])
+
+            Divider()
+
+            Button(updateMenuItemTitle) {
+                sharedBridge.onCheckForUpdates?(true)
+            }
+
+            Button("前往 GitHub 发布页") {
+                NSWorkspace.shared.open(AppUpdateService.releasesPageURL)
+            }
         }
     }
 }
@@ -494,18 +539,22 @@ struct ThingsRemindersApp: App {
     private let sharedBridge: SharedAppBridge
     private let dockBadgeController: DockBadgeController
     private let globalQuickEntryController: GlobalQuickEntryController
+    private let appUpdateController: AppUpdateController
 
     init() {
         let store = EventKitRemindersStore()
         let bridge = SharedAppBridge()
         let controller = DockBadgeController(store: store, bridge: bridge)
         let quickEntryController = GlobalQuickEntryController(store: store, bridge: bridge)
+        let updateController = AppUpdateController(bridge: bridge)
         self.sharedStore = store
         self.sharedBridge = bridge
         self.dockBadgeController = controller
         self.globalQuickEntryController = quickEntryController
+        self.appUpdateController = updateController
         controller.start()
         quickEntryController.start()
+        updateController.start()
     }
 
     var body: some Scene {

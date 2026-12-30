@@ -14,6 +14,12 @@ struct TaskRowView: View {
     var dragPayloadIDs: [String] = []
     var commitExpandedTrigger: UUID? = nil
     var checklistAddTrigger: UUID? = nil
+    var subtaskAddTrigger: UUID? = nil
+    var nestingDepth: Int = 0
+    var parentBreadcrumbTitle: String? = nil
+    var subtaskProgress: (completed: Int, total: Int) = (0, 0)
+    var isSubtasksCollapsed: Bool = false
+    var subtasks: [ReminderItem] = []
     let onSelect: () -> Void
     var onToggleSelect: () -> Void = {}
     var onRangeSelect: () -> Void = {}
@@ -24,6 +30,16 @@ struct TaskRowView: View {
     let onDelete: () -> Void
     let onMove: (String) -> Void
     var onMoveToInbox: (() -> Void)? = nil
+    var onConvertToProject: ((ReminderItem) -> Void)? = nil
+    var onToggleSubtasksCollapsed: (() -> Void)? = nil
+    var onCreateSubtask: ((String) -> Void)? = nil
+    var onToggleSubtaskComplete: ((String) -> Void)? = nil
+    var onOpenSubtask: ((String) -> Void)? = nil
+    var onDetachSubtask: ((String) -> Void)? = nil
+    var onDeleteSubtask: ((String) -> Void)? = nil
+    var onDetachFromParent: (() -> Void)? = nil
+    var onNavigateToParent: (() -> Void)? = nil
+    var onRequestAddSubtask: (() -> Void)? = nil
     var onDragStart: (() -> Void)? = nil
     var onPopoverStateChange: ((Bool) -> Void)? = nil
 
@@ -32,6 +48,8 @@ struct TaskRowView: View {
     @State private var showTagsPopover = false
     @State private var showChecklistSection = false
     @State private var newChecklistTitle = ""
+    @State private var showSubtasksSection = false
+    @State private var newSubtaskTitle = ""
     @State private var newTagText = ""
     @State private var showURLEditor = false
     @State private var urlDraftText = ""
@@ -42,6 +60,10 @@ struct TaskRowView: View {
     @State private var focusChecklistOnAppear = false
     @State private var checklistFocusToken = UUID()
     @State private var handledChecklistTrigger: UUID?
+    @State private var openedForSubtask = false
+    @State private var focusSubtaskOnAppear = false
+    @State private var subtaskFocusToken = UUID()
+    @State private var handledSubtaskTrigger: UUID?
     @State private var lastTapTime: TimeInterval = 0
 
     init(
@@ -56,6 +78,12 @@ struct TaskRowView: View {
         dragPayloadIDs: [String] = [],
         commitExpandedTrigger: UUID? = nil,
         checklistAddTrigger: UUID? = nil,
+        subtaskAddTrigger: UUID? = nil,
+        nestingDepth: Int = 0,
+        parentBreadcrumbTitle: String? = nil,
+        subtaskProgress: (completed: Int, total: Int) = (0, 0),
+        isSubtasksCollapsed: Bool = false,
+        subtasks: [ReminderItem] = [],
         onSelect: @escaping () -> Void,
         onToggleSelect: @escaping () -> Void = {},
         onRangeSelect: @escaping () -> Void = {},
@@ -66,6 +94,16 @@ struct TaskRowView: View {
         onDelete: @escaping () -> Void,
         onMove: @escaping (String) -> Void,
         onMoveToInbox: (() -> Void)? = nil,
+        onConvertToProject: ((ReminderItem) -> Void)? = nil,
+        onToggleSubtasksCollapsed: (() -> Void)? = nil,
+        onCreateSubtask: ((String) -> Void)? = nil,
+        onToggleSubtaskComplete: ((String) -> Void)? = nil,
+        onOpenSubtask: ((String) -> Void)? = nil,
+        onDetachSubtask: ((String) -> Void)? = nil,
+        onDeleteSubtask: ((String) -> Void)? = nil,
+        onDetachFromParent: (() -> Void)? = nil,
+        onNavigateToParent: (() -> Void)? = nil,
+        onRequestAddSubtask: (() -> Void)? = nil,
         onDragStart: (() -> Void)? = nil,
         onPopoverStateChange: ((Bool) -> Void)? = nil
     ) {
@@ -80,6 +118,12 @@ struct TaskRowView: View {
         self.dragPayloadIDs = dragPayloadIDs
         self.commitExpandedTrigger = commitExpandedTrigger
         self.checklistAddTrigger = checklistAddTrigger
+        self.subtaskAddTrigger = subtaskAddTrigger
+        self.nestingDepth = nestingDepth
+        self.parentBreadcrumbTitle = parentBreadcrumbTitle
+        self.subtaskProgress = subtaskProgress
+        self.isSubtasksCollapsed = isSubtasksCollapsed
+        self.subtasks = subtasks
         self.onSelect = onSelect
         self.onToggleSelect = onToggleSelect
         self.onRangeSelect = onRangeSelect
@@ -90,12 +134,24 @@ struct TaskRowView: View {
         self.onDelete = onDelete
         self.onMove = onMove
         self.onMoveToInbox = onMoveToInbox
+        self.onConvertToProject = onConvertToProject
+        self.onToggleSubtasksCollapsed = onToggleSubtasksCollapsed
+        self.onCreateSubtask = onCreateSubtask
+        self.onToggleSubtaskComplete = onToggleSubtaskComplete
+        self.onOpenSubtask = onOpenSubtask
+        self.onDetachSubtask = onDetachSubtask
+        self.onDeleteSubtask = onDeleteSubtask
+        self.onDetachFromParent = onDetachFromParent
+        self.onNavigateToParent = onNavigateToParent
+        self.onRequestAddSubtask = onRequestAddSubtask
         self.onDragStart = onDragStart
         self.onPopoverStateChange = onPopoverStateChange
         _draft = State(initialValue: item)
         _showChecklistSection = State(initialValue: isExpanded && !item.checklist.isEmpty)
+        _showSubtasksSection = State(initialValue: isExpanded && !subtasks.isEmpty)
         _urlDraftText = State(initialValue: isExpanded ? (item.url?.absoluteString ?? "") : "")
         _handledChecklistTrigger = State(initialValue: checklistAddTrigger)
+        _handledSubtaskTrigger = State(initialValue: subtaskAddTrigger)
     }
 
     var body: some View {
@@ -134,9 +190,24 @@ struct TaskRowView: View {
                     focusChecklistOnAppear = false
                     showChecklistSection = !item.checklist.isEmpty
                 }
+                if subtaskAddTrigger != nil && subtaskAddTrigger != handledSubtaskTrigger {
+                    handledSubtaskTrigger = subtaskAddTrigger
+                    openedForSubtask = true
+                    showSubtasksSection = true
+                    focusSubtaskOnAppear = true
+                    if newSubtaskTitle.isEmpty {
+                        subtaskFocusToken = UUID()
+                    }
+                } else {
+                    openedForSubtask = false
+                    focusSubtaskOnAppear = false
+                    showSubtasksSection = !subtasks.isEmpty
+                }
             } else if oldValue && !newValue {
                 openedForChecklist = false
                 focusChecklistOnAppear = false
+                openedForSubtask = false
+                focusSubtaskOnAppear = false
                 if showWhenPopover || showTagsPopover {
                     showWhenPopover = false
                     showTagsPopover = false
@@ -165,6 +236,20 @@ struct TaskRowView: View {
                 handledChecklistTrigger = newTrigger
             }
         }
+        .onChange(of: subtaskAddTrigger) { _, newTrigger in
+            guard newTrigger != nil else { return }
+            if isExpanded {
+                handledSubtaskTrigger = newTrigger
+                openedForSubtask = true
+                showSubtasksSection = true
+                focusSubtaskOnAppear = true
+                if newSubtaskTitle.isEmpty {
+                    subtaskFocusToken = UUID()
+                }
+            } else {
+                handledSubtaskTrigger = newTrigger
+            }
+        }
         .onChange(of: showWhenPopover) { _, _ in
             onPopoverStateChange?(showWhenPopover || showTagsPopover)
         }
@@ -187,7 +272,15 @@ struct TaskRowView: View {
         let hasNotes = item.notesBody.contains(where: { !$0.isWhitespace })
         let now = Date()
         let calendar = Calendar.current
+        let effectiveIndent = CGFloat(min(2, max(0, nestingDepth))) * 24
         return HStack(spacing: 10) {
+            if nestingDepth > 0 {
+                Rectangle()
+                    .fill(ThingsTheme.hairline)
+                    .frame(width: 1, height: 22)
+                    .padding(.leading, max(0, effectiveIndent - 12))
+            }
+
             ThingsCheckbox(
                 isCompleted: item.isCompleted,
                 isDashed: item.isSomeday,
@@ -213,6 +306,27 @@ struct TaskRowView: View {
                 .foregroundStyle(item.isCompleted ? .secondary : .primary)
                 .strikethrough(item.isCompleted, color: .secondary.opacity(0.6))
                 .lineLimit(1)
+
+            if let parentTitle = parentBreadcrumbTitle, !parentTitle.isEmpty {
+                Button {
+                    onNavigateToParent?()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.turn.down.right")
+                            .font(.system(size: 8.5, weight: .semibold))
+                        Text(parentTitle)
+                            .font(.system(size: 11))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(Color.secondary.opacity(0.08)))
+                    .frame(maxWidth: 130, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .help("所属待办：\(parentTitle)")
+            }
 
             if showListName, let parentList, let parentColor {
                 if parentList.isProjectList {
@@ -250,6 +364,27 @@ struct TaskRowView: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(.tertiary)
                     .help("包含备注")
+            }
+
+            if subtaskProgress.total > 0 {
+                Button {
+                    onToggleSubtasksCollapsed?()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: isSubtasksCollapsed ? "chevron.right" : "chevron.down")
+                            .font(.system(size: 8, weight: .semibold))
+                        Image(systemName: "list.bullet.indent")
+                            .font(.system(size: 9.5))
+                        Text("\(subtaskProgress.completed)/\(subtaskProgress.total)")
+                            .font(.system(size: 10.5).monospacedDigit())
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(Color.secondary.opacity(0.09)))
+                }
+                .buttonStyle(.plain)
+                .help(isSubtasksCollapsed ? "展开子待办" : "折叠子待办")
             }
 
             if !item.checklist.isEmpty {
@@ -373,6 +508,28 @@ struct TaskRowView: View {
             Button("展开编辑") {
                 onExpand()
             }
+            if let onRequestAddSubtask {
+                Button("添加子待办…") {
+                    onRequestAddSubtask()
+                }
+            }
+            if item.isSubtask {
+                if let onNavigateToParent {
+                    Button("跳转到父待办") {
+                        onNavigateToParent()
+                    }
+                }
+                if let onDetachFromParent {
+                    Button("移出为独立待办") {
+                        onDetachFromParent()
+                    }
+                }
+            }
+            if let onConvertToProject {
+                Button("转换为项目") {
+                    onConvertToProject(item)
+                }
+            }
             Divider()
             Menu("移动到列表") {
                 if let onMoveToInbox {
@@ -386,7 +543,7 @@ struct TaskRowView: View {
                     }
                 }
                 ForEach(allLists) { list in
-                    Button(list.isProjectList ? "\(list.areaName) / \(list.displayTitle)" : list.title) {
+                    Button(list.qualifiedDisplayTitle) {
                         onMove(list.id)
                     }
                 }
@@ -439,7 +596,10 @@ struct TaskRowView: View {
 
     private var expandedCard: some View {
         let expandedList = allLists.first(where: { $0.id == draft.listID }) ?? parentList
-        let suppressTitleAutoFocus = openedForChecklist || (checklistAddTrigger != nil && checklistAddTrigger != handledChecklistTrigger)
+        let suppressTitleAutoFocus = openedForChecklist
+            || openedForSubtask
+            || (checklistAddTrigger != nil && checklistAddTrigger != handledChecklistTrigger)
+            || (subtaskAddTrigger != nil && subtaskAddTrigger != handledSubtaskTrigger)
 
         return VStack(alignment: .leading, spacing: 10) {
             // Title row
@@ -476,18 +636,19 @@ struct TaskRowView: View {
             // Notes editor
             ZStack(alignment: .topLeading) {
                 if draft.notesBody.isEmpty {
-                    Text("备注（与 Apple 提醒事项备注双向同步）")
+                    Text("备注（与 Apple 提醒事项备注双向同步，支持自动识别链接）")
                         .font(.system(size: 12.5))
                         .foregroundStyle(.tertiary)
-                        .padding(.top, 1)
+                        .padding(.top, 2)
                         .padding(.leading, 4)
                         .allowsHitTesting(false)
                 }
-                TextEditor(text: $draft.notesBody)
-                    .font(.system(size: 12.5))
-                    .scrollContentBackground(.hidden)
-                    .frame(minHeight: 42, maxHeight: 140)
-                    .fixedSize(horizontal: false, vertical: true)
+                LinkAwareNotesEditor(
+                    text: $draft.notesBody,
+                    font: .systemFont(ofSize: 12.5),
+                    minHeight: 42,
+                    maxHeight: 140
+                )
             }
             .padding(.leading, 24)
 
@@ -532,6 +693,125 @@ struct TaskRowView: View {
                             onCancel: { cancelAndCollapse() }
                         )
                         .id(checklistFocusToken)
+                    }
+                    .padding(.top, 2)
+                }
+                .padding(.leading, 27)
+                .padding(.top, 2)
+            }
+
+            // Sub-to-dos section (real EKReminder children)
+            if showSubtasksSection || !subtasks.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "list.bullet.indent")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text("子待办")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        if subtaskProgress.total > 0 {
+                            Text("\(subtaskProgress.completed)/\(subtaskProgress.total)")
+                                .font(.system(size: 10.5).monospacedDigit())
+                                .foregroundStyle(.tertiary)
+                        }
+                        Spacer()
+                    }
+
+                    ForEach(subtasks) { sub in
+                        HStack(spacing: 8) {
+                            ThingsCheckbox(
+                                isCompleted: sub.isCompleted,
+                                isDashed: sub.isSomeday,
+                                priority: sub.priority,
+                                accentColor: expandedList.map { Color(hex: $0.colorHex) } ?? ThingsTheme.accentBlue,
+                                size: 14
+                            ) {
+                                onToggleSubtaskComplete?(sub.id)
+                            }
+
+                            if sub.priority != .none && !sub.isCompleted {
+                                Text(sub.priority.symbolText)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(sub.priority == .high ? ThingsTheme.overdueRed : (sub.priority == .medium ? .orange : ThingsTheme.accentBlue))
+                            }
+
+                            Button {
+                                commitAndCollapse()
+                                DispatchQueue.main.async {
+                                    onOpenSubtask?(sub.id)
+                                }
+                            } label: {
+                                Text(sub.title.isEmpty ? "无标题子待办" : sub.title)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(sub.isCompleted ? .secondary : .primary)
+                                    .strikethrough(sub.isCompleted, color: .secondary.opacity(0.6))
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("打开子待办详情")
+
+                            if sub.notesBody.contains(where: { !$0.isWhitespace }) {
+                                Image(systemName: "doc.text")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(.tertiary)
+                            }
+
+                            if sub.url != nil {
+                                Image(systemName: "link")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(ThingsTheme.accentBlue.opacity(0.8))
+                            }
+
+                            if let badge = TaskDateFormatter.badgeText(for: sub) {
+                                Text(badge.text)
+                                    .font(.system(size: 10.5, weight: badge.isOverdue ? .medium : .regular).monospacedDigit())
+                                    .foregroundStyle(badgeColor(isOverdue: badge.isOverdue, isEvening: badge.isEvening))
+                            }
+
+                            if let onDetachSubtask {
+                                Button {
+                                    onDetachSubtask(sub.id)
+                                } label: {
+                                    Image(systemName: "arrow.up.left")
+                                        .font(.system(size: 9.5))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("移出为独立待办")
+                            }
+
+                            if let onDeleteSubtask {
+                                Button {
+                                    onDeleteSubtask(sub.id)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9.5))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("删除子待办")
+                            }
+                        }
+                        .padding(.vertical, 1)
+                    }
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.tertiary)
+                            .frame(width: 14)
+                        IMEAwareTextField(
+                            text: $newSubtaskTitle,
+                            placeholder: "添加子待办，回车创建",
+                            font: .systemFont(ofSize: 12.5),
+                            autoFocus: focusSubtaskOnAppear,
+                            onSubmit: { appendSubtaskItem() },
+                            onCancel: { cancelAndCollapse() }
+                        )
+                        .id(subtaskFocusToken)
                     }
                     .padding(.top, 2)
                 }
@@ -740,6 +1020,21 @@ struct TaskRowView: View {
                 }
                 .buttonStyle(.plain)
 
+                // Sub-to-dos button
+                if onCreateSubtask != nil {
+                    Button {
+                        showSubtasksSection = true
+                        focusSubtaskOnAppear = true
+                        if newSubtaskTitle.isEmpty {
+                            subtaskFocusToken = UUID()
+                        }
+                    } label: {
+                        actionLabel(icon: "list.bullet.indent", title: "子待办")
+                    }
+                    .buttonStyle(.plain)
+                    .help("添加子待办事项 (⌥⌘C)")
+                }
+
                 // URL button
                 Button {
                     urlDraftText = draft.url?.absoluteString ?? ""
@@ -790,7 +1085,7 @@ struct TaskRowView: View {
                             draft.listID = list.id
                         } label: {
                             HStack {
-                                Text(list.isProjectList ? "\(list.areaName) / \(list.displayTitle)" : list.title)
+                                Text(list.qualifiedDisplayTitle)
                                 if draft.listID == list.id {
                                     Image(systemName: "checkmark")
                                 }
@@ -805,6 +1100,26 @@ struct TaskRowView: View {
                 .fixedSize()
 
                 Spacer()
+
+                if let onConvertToProject {
+                    Button {
+                        NSApp.keyWindow?.makeFirstResponder(nil)
+                        appendChecklistItem()
+                        appendSubtaskItem()
+                        if showURLEditor {
+                            applyURLDraft(closeIfValid: false)
+                        }
+                        onConvertToProject(draft)
+                    } label: {
+                        Image(systemName: "circle.dotted")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .help("转换为项目 (⇧⌘P)")
+                    .accessibilityLabel("转换为项目")
+                }
 
                 Button {
                     onDelete()
@@ -837,6 +1152,11 @@ struct TaskRowView: View {
                         .strokeBorder(ThingsTheme.cardBorder, lineWidth: 1)
                 )
                 .shadow(color: Color.black.opacity(0.08), radius: 14, x: 0, y: 5)
+        )
+        .background(
+            ExpandedCardAnchorView(reminderID: item.id) {
+                commitAndCollapse()
+            }
         )
         .padding(.vertical, 6)
     }
@@ -964,6 +1284,13 @@ struct TaskRowView: View {
         newChecklistTitle = ""
     }
 
+    private func appendSubtaskItem() {
+        let trimmed = newSubtaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        newSubtaskTitle = ""
+        onCreateSubtask?(trimmed)
+    }
+
     private func addTagFromInput() {
         let cleaned = NotesCodec.normalizeTags([newTagText])
         for tag in cleaned {
@@ -1013,6 +1340,7 @@ struct TaskRowView: View {
         hasCommittedOnCollapse = true
         NSApp.keyWindow?.makeFirstResponder(nil)
         newChecklistTitle = ""
+        newSubtaskTitle = ""
         urlValidationError = nil
         showURLEditor = false
         draft = item
@@ -1025,6 +1353,7 @@ struct TaskRowView: View {
         hasCommittedOnCollapse = true
         NSApp.keyWindow?.makeFirstResponder(nil)
         appendChecklistItem()
+        appendSubtaskItem()
         if showURLEditor {
             applyURLDraft(closeIfValid: false)
         }
@@ -1033,7 +1362,9 @@ struct TaskRowView: View {
 
     private func commitDraftIfNeeded() {
         guard !hasCommittedOnCollapse else { return }
+        NSApp.keyWindow?.makeFirstResponder(nil)
         appendChecklistItem()
+        appendSubtaskItem()
         if showURLEditor {
             applyURLDraft(closeIfValid: false)
         }

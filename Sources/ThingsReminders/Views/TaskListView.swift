@@ -49,8 +49,8 @@ struct TaskListView: View {
                 }
 
                 if state.selectedDestination == .smart(.calendar) {
-                    CalendarPageView(state: state) { item in
-                        AnyView(taskRow(item, showListName: true, context: rowContext))
+                    CalendarPageView(state: state) { entry in
+                        AnyView(taskEntryRow(entry, showListName: true, context: rowContext))
                     }
                 } else if state.selectedDestination == .smart(.logbook) {
                     ScrollView {
@@ -67,15 +67,6 @@ struct TaskListView: View {
                         .frame(minHeight: 360, alignment: .top)
                         .appScrollBarStyle(.slimOverlay)
                     }
-                    .background(
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                if state.expandedReminderID != nil {
-                                    state.expandedReminderID = nil
-                                }
-                            }
-                    )
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
@@ -89,15 +80,6 @@ struct TaskListView: View {
                         .frame(minHeight: 360, alignment: .top)
                         .appScrollBarStyle(.slimOverlay)
                     }
-                    .background(
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                if state.expandedReminderID != nil {
-                                    state.expandedReminderID = nil
-                                }
-                            }
-                    )
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
                             .strokeBorder(ThingsTheme.accentBlue.opacity(0.65), lineWidth: isCanvasDropTargeted ? 2 : 0)
@@ -262,22 +244,24 @@ struct TaskListView: View {
                         style: .header
                     )
 
-                    Button {
-                        state.selectedDestination = .area(proj.areaName)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "shippingbox")
-                                .font(.system(size: 10.5))
-                            Text(proj.areaName)
-                                .font(.system(size: 11.5, weight: .medium))
+                    if proj.hasArea {
+                        Button {
+                            state.selectedDestination = .area(proj.areaName)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "shippingbox")
+                                    .font(.system(size: 10.5))
+                                Text(proj.areaName)
+                                    .font(.system(size: 11.5, weight: .medium))
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.secondary.opacity(0.09)))
                         }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.secondary.opacity(0.09)))
+                        .buttonStyle(.plain)
+                        .help("前往分区「\(proj.areaName)」")
                     }
-                    .buttonStyle(.plain)
-                    .help("前往分区「\(proj.areaName)」")
                 } else {
                     Text(state.currentTitle)
                         .font(.system(size: 24, weight: .bold))
@@ -461,8 +445,16 @@ struct TaskListView: View {
                             }
                         }
                     }
-                    if areaGroups.count > 1 {
+                    if proj.allowsContentModifications && (proj.hasArea || !areaGroups.isEmpty) {
                         Menu("移动到分区") {
+                            if proj.hasArea {
+                                Button("无分区（独立项目）") {
+                                    Task { await state.moveProject(listID: proj.id, toAreaName: nil) }
+                                }
+                                if areaGroups.contains(where: { $0.name != proj.areaName }) {
+                                    Divider()
+                                }
+                            }
                             ForEach(areaGroups) { area in
                                 if area.name != proj.areaName {
                                     Button(area.name) {
@@ -525,6 +517,7 @@ struct TaskListView: View {
         let allKnownTags: [String]
         let commitExpandedTrigger: UUID?
         let checklistAddTrigger: UUID?
+        let subtaskAddTrigger: UUID?
         let visibleIndexByID: [String: Int]
 
         func isSelected(_ id: String) -> Bool {
@@ -556,6 +549,7 @@ struct TaskListView: View {
             allKnownTags: state.allKnownTags,
             commitExpandedTrigger: state.commitExpandedTrigger,
             checklistAddTrigger: state.checklistAddTrigger,
+            subtaskAddTrigger: state.subtaskAddTrigger,
             visibleIndexByID: visibleIndexByID
         )
     }
@@ -586,8 +580,8 @@ struct TaskListView: View {
                     .padding(.top, 2)
                     .padding(.bottom, (daytime.isEmpty && evening.isEmpty) ? 2 : 10)
                 }
-                ForEach(daytime) { item in
-                    taskRow(item, showListName: true, context: context)
+                ForEach(state.displayEntries(for: daytime, includeCompletedChildren: false)) { entry in
+                    taskEntryRow(entry, showListName: true, context: context)
                 }
                 if !evening.isEmpty {
                     HStack(spacing: 7) {
@@ -608,8 +602,8 @@ struct TaskListView: View {
                         .padding(.horizontal, 12)
                         .padding(.bottom, 4)
 
-                    ForEach(evening) { item in
-                        taskRow(item, showListName: true, context: context)
+                    ForEach(state.displayEntries(for: evening, includeCompletedChildren: false)) { entry in
+                        taskEntryRow(entry, showListName: true, context: context)
                     }
                 }
             }
@@ -689,8 +683,8 @@ struct TaskListView: View {
                     .padding(.vertical, 3)
                 }
 
-                ForEach(section.items) { item in
-                    taskRow(item, showListName: true, context: context)
+                ForEach(state.displayEntries(for: section.items, includeCompletedChildren: false, allowNesting: false)) { entry in
+                    taskEntryRow(entry, showListName: true, context: context)
                 }
             }
 
@@ -761,12 +755,14 @@ struct TaskListView: View {
                         Text(proj.displayTitle)
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(.primary)
-                        Text(proj.areaName)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(Color.secondary.opacity(0.09)))
+                        if proj.hasArea {
+                            Text(proj.areaName)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(Color.secondary.opacity(0.09)))
+                        }
                         Spacer()
                         ProjectProgressBadge(
                             completed: progress.completed,
@@ -833,8 +829,8 @@ struct TaskListView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 12)
                 }
-                ForEach(items) { item in
-                    taskRow(item, showListName: true, context: context)
+                ForEach(state.displayEntries(for: items, includeCompletedChildren: false)) { entry in
+                    taskEntryRow(entry, showListName: true, context: context)
                 }
             }
         }
@@ -1030,8 +1026,16 @@ struct TaskListView: View {
                                 }
                             }
                         }
-                        if areaGroups.count > 1 {
+                        if proj.allowsContentModifications || areaGroups.count > 1 {
                             Menu("移动到分区") {
+                                if proj.allowsContentModifications && proj.hasArea {
+                                    Button("无分区（独立项目）") {
+                                        Task { await state.moveProject(listID: proj.id, toAreaName: nil) }
+                                    }
+                                    if areaGroups.contains(where: { $0.name != proj.areaName }) {
+                                        Divider()
+                                    }
+                                }
                                 ForEach(areaGroups) { area in
                                     if area.name != proj.areaName {
                                         Button(area.name) {
@@ -1102,8 +1106,8 @@ struct TaskListView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 12)
                 }
-                ForEach(directTasks) { item in
-                    taskRow(item, showListName: false, context: context)
+                ForEach(state.displayEntries(for: directTasks, includeCompletedChildren: state.showCompletedInUserList)) { entry in
+                    taskEntryRow(entry, showListName: false, context: context)
                 }
             }
         }
@@ -1117,8 +1121,8 @@ struct TaskListView: View {
         if tasks.isEmpty {
             emptyState(icon: "checklist", message: state.currentEmptyMessage, color: accent)
         } else {
-            ForEach(tasks) { item in
-                taskRow(item, showListName: false, context: context)
+            ForEach(state.displayEntries(for: tasks, includeCompletedChildren: state.showCompletedInUserList)) { entry in
+                taskEntryRow(entry, showListName: false, context: context)
             }
         }
     }
@@ -1132,8 +1136,8 @@ struct TaskListView: View {
                 color: Color(hex: state.currentAccentHex)
             )
         } else {
-            ForEach(items) { item in
-                taskRow(item, showListName: showListName, context: context)
+            ForEach(state.displayEntries(for: items, includeCompletedChildren: false)) { entry in
+                taskEntryRow(entry, showListName: showListName, context: context)
             }
         }
     }
@@ -1214,17 +1218,20 @@ struct TaskListView: View {
                     .padding(.vertical, 3)
                 }
 
-                ForEach(section.items) { item in
-                    taskRow(item, showListName: showListName, context: context)
+                ForEach(state.displayEntries(for: section.items, includeCompletedChildren: false)) { entry in
+                    taskEntryRow(entry, showListName: showListName, context: context)
                 }
             }
         }
     }
 
-    private func taskRow(_ item: ReminderItem, showListName: Bool, context: TaskRowContext) -> some View {
+    private func taskEntryRow(_ entry: TaskDisplayEntry, showListName: Bool, context: TaskRowContext) -> some View {
+        let item = entry.item
         let hasExpandedOther = context.expandedReminderID != nil && context.expandedReminderID != item.id
         let isUnfiled = context.inboxListIDs.contains(item.listID)
-        let isReorderDropTarget = dropTargetedTaskRowID == item.id
+        let isDropTarget = dropTargetedTaskRowID == item.id
+        let isNestDropTarget = isDropTarget && NSEvent.modifierFlags.contains(.option)
+        let isReorderDropTarget = isDropTarget && !isNestDropTarget
         let isTaskMoveDown: Bool = {
             guard isReorderDropTarget,
                   let draggedID = draggedTaskRowID ?? (context.activeSelectedIDs.count == 1 ? context.activeSelectedIDs.first : nil),
@@ -1238,18 +1245,27 @@ struct TaskListView: View {
         let dragIDs = (itemIsSelected && context.activeSelectedIDs.count > 1)
             ? context.activeSelectedIDs
             : [item.id]
+        let isExpanded = context.expandedReminderID == item.id
+        let parentBreadcrumb = entry.isNestedUnderParent ? nil : entry.parentReminder?.title
+        let loadedSubtasks = isExpanded ? state.directSubtasks(of: item.id, includeCompleted: true) : []
         return TaskRowView(
             item: item,
             parentList: state.list(for: item.listID),
             showListName: showListName && !isUnfiled,
             isSelected: itemIsSelected,
-            isExpanded: context.expandedReminderID == item.id,
+            isExpanded: isExpanded,
             isDimmed: hasExpandedOther,
             allLists: context.activeCategorizedLists,
             knownTags: context.allKnownTags,
             dragPayloadIDs: dragIDs,
             commitExpandedTrigger: context.commitExpandedTrigger,
             checklistAddTrigger: context.checklistAddTrigger,
+            subtaskAddTrigger: context.subtaskAddTrigger,
+            nestingDepth: entry.depth,
+            parentBreadcrumbTitle: parentBreadcrumb,
+            subtaskProgress: (completed: entry.completedSubtaskCount, total: entry.subtaskCount),
+            isSubtasksCollapsed: entry.isSubtasksCollapsed,
+            subtasks: loadedSubtasks,
             onSelect: {
                 if state.expandedReminderID != nil && state.expandedReminderID != item.id {
                     state.expandedReminderID = nil
@@ -1296,6 +1312,42 @@ struct TaskListView: View {
                 }
                 Task { await state.moveSelectedToInbox() }
             },
+            onConvertToProject: { latest in
+                Task { _ = await state.convertReminderToProject(id: item.id, draftOverride: latest) }
+            },
+            onToggleSubtasksCollapsed: {
+                withAnimation(.easeOut(duration: 0.14)) {
+                    state.toggleSubtasksCollapsed(for: item.id)
+                }
+            },
+            onCreateSubtask: { title in
+                Task { _ = await state.createSubtask(title: title, parentID: item.id) }
+            },
+            onToggleSubtaskComplete: { subID in
+                Task { await state.toggleComplete(id: subID) }
+            },
+            onOpenSubtask: { subID in
+                state.selectSingle(id: subID)
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                    state.expandedReminderID = subID
+                }
+            },
+            onDetachSubtask: { subID in
+                Task { await state.setParentReminder(childIDs: [subID], parentID: nil) }
+            },
+            onDeleteSubtask: { subID in
+                Task { await state.deleteItem(id: subID) }
+            },
+            onDetachFromParent: {
+                Task { await state.setParentReminder(childIDs: [item.id], parentID: nil) }
+            },
+            onNavigateToParent: {
+                state.navigateToParent(of: item.id)
+            },
+            onRequestAddSubtask: {
+                state.selectSingle(id: item.id)
+                state.requestAddSubtaskToSelected()
+            },
             onDragStart: {
                 draggedTaskRowID = item.id
                 state.bridge.activeDragKind = .tasks
@@ -1303,6 +1355,11 @@ struct TaskListView: View {
             onPopoverStateChange: { open in
                 state.isRowPopoverPresented = open
             }
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(ThingsTheme.accentBlue, lineWidth: isNestDropTarget ? 1.5 : 0)
+                .allowsHitTesting(false)
         )
         .overlay(alignment: isTaskMoveDown ? .bottom : .top) {
             if isReorderDropTarget {
@@ -1323,6 +1380,12 @@ struct TaskListView: View {
                 return false
             }
             if ids.count == 1 && firstID == item.id { return false }
+            if NSEvent.modifierFlags.contains(.option) {
+                Task { @MainActor in
+                    await state.setParentReminder(childIDs: ids, parentID: item.id)
+                }
+                return true
+            }
             switch state.selectedDestination {
             case .project(let listID):
                 Task { @MainActor in
@@ -1469,6 +1532,7 @@ struct TaskListView: View {
                 }
                 .popover(isPresented: $state.isMovePopoverForSelectionPresented, arrowEdge: .top) {
                     MovePopoverView(
+                        standaloneProjects: state.standaloneProjects,
                         areaGroups: state.areaGroups,
                         currentListID: selected?.listID,
                         isCurrentlyInInbox: selected.map(state.isInInbox) ?? false,

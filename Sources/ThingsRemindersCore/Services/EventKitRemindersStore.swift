@@ -190,7 +190,8 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
             body: draft.notesBody,
             checklist: draft.checklist,
             tags: draft.tags,
-            deadlineDate: draft.deadlineDate
+            deadlineDate: draft.deadlineDate,
+            parentReminderID: draft.parentReminderID
         )
         ekReminder.priority = draft.priority.rawValue
         ekReminder.url = draft.url
@@ -528,6 +529,8 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
 
         return ReminderItem(
             id: reminder.calendarItemIdentifier,
+            externalID: reminder.calendarItemExternalIdentifier ?? reminder.calendarItemIdentifier,
+            parentReminderID: parsedNotes.parentReminderID,
             listID: reminder.calendar?.calendarIdentifier ?? "",
             title: reminder.title ?? "",
             notesBody: parsedNotes.body,

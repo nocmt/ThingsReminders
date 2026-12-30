@@ -2,6 +2,7 @@ import SwiftUI
 import ThingsRemindersCore
 
 struct MovePopoverView: View {
+    var standaloneProjects: [ReminderList] = []
     let areaGroups: [AreaGroup]
     let currentListID: String?
     var isCurrentlyInInbox: Bool = false
@@ -17,12 +18,14 @@ struct MovePopoverView: View {
 
     private enum DestinationOption: Identifiable {
         case inbox
+        case standaloneProject(ReminderList)
         case area(AreaGroup)
         case project(ReminderList)
 
         var id: String {
             switch self {
             case .inbox: return "smart:inbox"
+            case .standaloneProject(let p): return "standalone:\(p.id)"
             case .area(let a): return "area:\(a.name)"
             case .project(let p): return "project:\(p.id)"
             }
@@ -35,6 +38,14 @@ struct MovePopoverView: View {
 
         if onMoveToInbox != nil && (trimmed.isEmpty || "收件箱".contains(trimmed) || "inbox".contains(trimmed)) {
             options.append(.inbox)
+        }
+
+        for proj in standaloneProjects {
+            if trimmed.isEmpty
+                || proj.displayTitle.lowercased().contains(trimmed)
+                || proj.title.lowercased().contains(trimmed) {
+                options.append(.standaloneProject(proj))
+            }
         }
 
         for area in areaGroups {
@@ -111,6 +122,25 @@ struct MovePopoverView: View {
                                             .foregroundStyle(.primary)
                                         Spacer()
                                         if isCurrentlyInInbox {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 10.5, weight: .semibold))
+                                                .foregroundStyle(ThingsTheme.accentBlue)
+                                        }
+                                    case .standaloneProject(let proj):
+                                        CircularProgressPie(
+                                            completed: 0,
+                                            total: 1,
+                                            color: Color(hex: proj.colorHex),
+                                            size: 12,
+                                            isDecorative: true
+                                        )
+                                        .frame(width: 14)
+                                        Text(proj.displayTitle)
+                                            .font(.system(size: 12.5))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        if currentListID == proj.id {
                                             Image(systemName: "checkmark")
                                                 .font(.system(size: 10.5, weight: .semibold))
                                                 .foregroundStyle(ThingsTheme.accentBlue)
@@ -213,6 +243,8 @@ struct MovePopoverView: View {
         switch option {
         case .inbox:
             onMoveToInbox?()
+        case .standaloneProject(let proj):
+            onMoveToProject(proj.id)
         case .area(let area):
             onMoveToArea(area.name)
         case .project(let proj):

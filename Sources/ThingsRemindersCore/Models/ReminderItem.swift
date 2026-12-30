@@ -215,6 +215,8 @@ public struct ChecklistItem: Identifiable, Hashable, Sendable {
 
 public struct ReminderItem: Identifiable, Hashable, Sendable {
     public let id: String
+    public var externalID: String
+    public var parentReminderID: String?
     public var listID: String
     public var title: String
     public var notesBody: String
@@ -246,8 +248,18 @@ public struct ReminderItem: Identifiable, Hashable, Sendable {
         recurrenceRule != nil
     }
 
+    public var stableLinkID: String {
+        externalID.isEmpty ? id : externalID
+    }
+
+    public var isSubtask: Bool {
+        !(parentReminderID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
     public init(
         id: String,
+        externalID: String = "",
+        parentReminderID: String? = nil,
         listID: String,
         title: String,
         notesBody: String = "",
@@ -266,6 +278,9 @@ public struct ReminderItem: Identifiable, Hashable, Sendable {
         url: URL? = nil
     ) {
         self.id = id
+        self.externalID = externalID
+        let trimmedParent = parentReminderID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.parentReminderID = (trimmedParent?.isEmpty == false) ? trimmedParent : nil
         self.listID = listID
         self.title = title
         self.notesBody = notesBody
@@ -327,7 +342,8 @@ public struct ReminderItem: Identifiable, Hashable, Sendable {
             body: notesBody,
             checklist: checklist,
             tags: tags,
-            deadlineDate: deadlineDate
+            deadlineDate: deadlineDate,
+            parentReminderID: parentReminderID
         )
     }
 

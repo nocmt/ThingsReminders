@@ -192,9 +192,10 @@ struct CalendarEventRowView: View {
             if let notes = event.notes {
                 Divider().opacity(0.5)
                 ScrollView {
-                    Text(notes)
+                    Text(styledNotes(from: notes))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
+                        .tint(ThingsTheme.accentBlue)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .appScrollBarStyle(.slimOverlay)
                 }
@@ -222,5 +223,13 @@ struct CalendarEventRowView: View {
         }
         .padding(14)
         .frame(width: 300)
+    }
+
+    private func styledNotes(from text: String) -> AttributedString {
+        var attributed = NotesLinkDetector.attributedString(from: text)
+        for run in attributed.runs where run.link != nil {
+            attributed[run.range].underlineStyle = .single
+        }
+        return attributed
     }
 }

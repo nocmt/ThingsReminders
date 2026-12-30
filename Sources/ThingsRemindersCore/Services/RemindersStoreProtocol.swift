@@ -52,6 +52,7 @@ public struct ReminderDraft: Sendable {
     public var url: URL?
     public var isCompleted: Bool
     public var completionDate: Date?
+    public var parentReminderID: String?
 
     public var recurrence: RecurrenceFrequency {
         get { recurrenceRule?.frequency ?? .none }
@@ -79,7 +80,8 @@ public struct ReminderDraft: Sendable {
         recurrenceRule: RecurrenceRule? = nil,
         url: URL? = nil,
         isCompleted: Bool = false,
-        completionDate: Date? = nil
+        completionDate: Date? = nil,
+        parentReminderID: String? = nil
     ) {
         self.title = title
         self.listID = listID
@@ -96,6 +98,8 @@ public struct ReminderDraft: Sendable {
         self.url = url
         self.isCompleted = isCompleted
         self.completionDate = completionDate
+        let trimmedParent = parentReminderID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.parentReminderID = (trimmedParent?.isEmpty == false) ? trimmedParent : nil
     }
 }
 

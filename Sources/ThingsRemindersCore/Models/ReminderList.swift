@@ -65,6 +65,8 @@ public struct ReminderList: Identifiable, Hashable, Sendable {
     private static let recognizedArchivePrefixes: Set<String> = ["已归档", "archive"]
     public static let somedayPrefix = "某天"
     private static let recognizedSomedayPrefixes: Set<String> = ["某天", "someday"]
+    public static let standaloneProjectPrefix = "项目"
+    private static let recognizedStandaloneProjectPrefixes: Set<String> = ["项目", "project"]
 
     private static func parsePlainAreaAndProject(from text: String) -> (area: String, project: String)? {
         guard let slashIndex = text.firstIndex(where: { $0 == "/" || $0 == "／" }) else {
@@ -75,6 +77,9 @@ public struct ReminderList: Identifiable, Hashable, Sendable {
         let project = text[projectStart...].trimmingCharacters(in: .whitespacesAndNewlines)
         guard !area.isEmpty, !project.isEmpty else {
             return nil
+        }
+        if recognizedStandaloneProjectPrefixes.contains(area.lowercased()) {
+            return (area: "", project: project)
         }
         return (area: area, project: project)
     }
@@ -128,7 +133,7 @@ public struct ReminderList: Identifiable, Hashable, Sendable {
     public static func formattedProjectListTitle(area: String, project: String, archived: Bool = false, someday: Bool = false) -> String {
         let cleanArea = sanitizedAreaName(area)
         let cleanProject = project.trimmingCharacters(in: .whitespacesAndNewlines)
-        let base = cleanArea.isEmpty ? cleanProject : "\(cleanArea)/\(cleanProject)"
+        let base = cleanArea.isEmpty ? "\(standaloneProjectPrefix)/\(cleanProject)" : "\(cleanArea)/\(cleanProject)"
         if archived {
             return "\(archivePrefix)/\(base)"
         }
@@ -178,6 +183,14 @@ public struct ReminderList: Identifiable, Hashable, Sendable {
         parsedAreaAndProject != nil
     }
 
+    public var hasArea: Bool {
+        !areaName.isEmpty
+    }
+
+    public var isStandaloneProject: Bool {
+        isProjectList && !hasArea
+    }
+
     public var areaName: String {
         Self.parseTitleComponents(from: title).area
     }
@@ -185,5 +198,9 @@ public struct ReminderList: Identifiable, Hashable, Sendable {
     public var displayTitle: String {
         let comps = Self.parseTitleComponents(from: title)
         return comps.project ?? comps.area
+    }
+
+    public var qualifiedDisplayTitle: String {
+        isProjectList ? (hasArea ? "\(areaName) / \(displayTitle)" : displayTitle) : title
     }
 }

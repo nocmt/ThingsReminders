@@ -10,6 +10,8 @@ import ThingsRemindersCore
 @MainActor
 final class KeyboardShortcutMonitor {
     nonisolated(unsafe) private var monitor: Any?
+    nonisolated(unsafe) private var mouseMonitor: Any?
+    private var pendingOutsideClick: PendingOutsideClick?
     private weak var state: AppState?
     private weak var hostWindow: NSWindow?
 
@@ -21,14 +23,24 @@ final class KeyboardShortcutMonitor {
         if let monitor {
             NSEvent.removeMonitor(monitor)
         }
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+        }
     }
 
     func start(for window: NSWindow) {
         hostWindow = window
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            return self.handle(event)
+        if monitor == nil {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self else { return event }
+                return self.handle(event)
+            }
+        }
+        if mouseMonitor == nil {
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+                guard let self else { return event }
+                return self.handleMouse(event)
+            }
         }
     }
 
@@ -37,6 +49,112 @@ final class KeyboardShortcutMonitor {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
         }
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+            self.mouseMonitor = nil
+        }
+        pendingOutsideClick = nil
+    }
+
+    private func handleMouse(_ event: NSEvent) -> NSEvent? {
+        guard let state, state.authState == .fullAccess else {
+            pendingOutsideClick = nil
+            return event
+        }
+        guard let hostWindow, event.window === hostWindow else {
+            return event
+        }
+
+        let location = event.locationInWindow
+        let point = CardPoint(x: Double(location.x), y: Double(location.y))
+
+        switch event.type {
+        case .leftMouseDown:
+            let expandedID = state.expandedReminderID
+            let cardRect = expandedID.flatMap {
+                ExpandedCardAnchorRegistry.shared.cardRectInWindow(for: hostWindow, reminderID: $0)
+            }
+            pendingOutsideClick = ExpandedCardOutsideClickPolicy.evaluateMouseDown(
+                expandedReminderID: expandedID,
+                pointInWindow: point,
+                cardRectInWindow: cardRect,
+                isOverlayOrPopoverActive: isOverlayOrPopoverActive(in: hostWindow, state: state),
+                isInContentView: isInContentView(window: hostWindow, point: location),
+                isHitOnScroller: isHitOnScroller(in: hostWindow, point: location)
+            )
+        case .leftMouseUp:
+            let pending = pendingOutsideClick
+            pendingOutsideClick = nil
+            guard let pending else { return event }
+            let cardRect = ExpandedCardAnchorRegistry.shared.cardRectInWindow(
+                for: hostWindow,
+                reminderID: pending.expandedReminderID
+            )
+            let shouldDismiss = ExpandedCardOutsideClickPolicy.shouldDismissOnMouseUp(
+                pending: pending,
+                currentExpandedReminderID: state.expandedReminderID,
+                upPointInWindow: point,
+                cardRectInWindow: cardRect,
+                isOverlayOrPopoverActive: isOverlayOrPopoverActive(in: hostWindow, state: state)
+            )
+            if shouldDismiss {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self,
+                          let state = self.state,
+                          let hostWindow = self.hostWindow,
+                          state.expandedReminderID == pending.expandedReminderID,
+                          !self.isOverlayOrPopoverActive(in: hostWindow, state: state) else {
+                        return
+                    }
+                    let handled = ExpandedCardAnchorRegistry.shared.commitAndCollapse(
+                        for: hostWindow,
+                        reminderID: pending.expandedReminderID
+                    )
+                    if !handled {
+                        state.saveAndCloseExpandedCard()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak state] in
+                            if state?.expandedReminderID == pending.expandedReminderID {
+                                state?.expandedReminderID = nil
+                            }
+                        }
+                    }
+                }
+            }
+        default:
+            break
+        }
+
+        return event
+    }
+
+    private func isOverlayOrPopoverActive(in window: NSWindow, state: AppState) -> Bool {
+        if state.isAnyOverlayOrSheetPresented || !window.sheets.isEmpty {
+            return true
+        }
+        return window.childWindows?.contains(where: { child in
+            child.isVisible && String(describing: type(of: child)).localizedCaseInsensitiveContains("popover")
+        }) ?? false
+    }
+
+    private func isInContentView(window: NSWindow, point: NSPoint) -> Bool {
+        guard let contentView = window.contentView else { return false }
+        let local = contentView.convert(point, from: nil)
+        return contentView.bounds.contains(local) && contentView.hitTest(point) != nil
+    }
+
+    private func isHitOnScroller(in window: NSWindow, point: NSPoint) -> Bool {
+        guard let contentView = window.contentView,
+              var current = contentView.hitTest(point) else {
+            return false
+        }
+        while current !== contentView {
+            if current is NSScroller {
+                return true
+            }
+            guard let parent = current.superview else { break }
+            current = parent
+        }
+        return false
     }
 
     private func handle(_ event: NSEvent) -> NSEvent? {
@@ -81,6 +199,11 @@ final class KeyboardShortcutMonitor {
             if chars == "c" && mods == [.command, .shift] && state.expandedReminderID != nil {
                 guard !(textView?.hasMarkedText() ?? false) else { return event }
                 state.requestAddChecklistItemToSelected()
+                return nil
+            }
+            if chars == "c" && mods == [.command, .option] && state.expandedReminderID != nil {
+                guard !(textView?.hasMarkedText() ?? false) else { return event }
+                state.requestAddSubtaskToSelected()
                 return nil
             }
             return event
@@ -140,10 +263,16 @@ final class KeyboardShortcutMonitor {
             return event
         }
 
-        // 5. Shift+Cmd+C -> Add checklist item to selected
+        // 5. Shift+Cmd+C -> Add checklist item; Opt+Cmd+C -> Add sub-to-do to selected
         if chars == "c" && mods == [.command, .shift] {
             if state.selectedReminderID != nil || !state.activeSelectedIDs.isEmpty {
                 state.requestAddChecklistItemToSelected()
+                return nil
+            }
+        }
+        if chars == "c" && mods == [.command, .option] {
+            if state.selectedReminderID != nil || !state.activeSelectedIDs.isEmpty {
+                state.requestAddSubtaskToSelected()
                 return nil
             }
         }
