@@ -39,11 +39,26 @@ public struct AreaGroup: Identifiable, Hashable, Sendable {
 
 public struct ReminderList: Identifiable, Hashable, Sendable {
     public let id: String
-    public var title: String
+    public var title: String {
+        didSet {
+            if oldValue != title {
+                let comps = Self.parseTitleComponents(from: title)
+                parsedIsArchived = comps.isArchived
+                parsedIsSomeday = comps.isSomeday
+                parsedAreaName = comps.area
+                parsedProjectTitle = comps.project
+            }
+        }
+    }
     public var sourceTitle: String
     public var colorHex: String
     public var isDefault: Bool
     public var allowsContentModifications: Bool
+
+    private var parsedIsArchived: Bool
+    private var parsedIsSomeday: Bool
+    private var parsedAreaName: String
+    private var parsedProjectTitle: String?
 
     public init(
         id: String,
@@ -59,6 +74,29 @@ public struct ReminderList: Identifiable, Hashable, Sendable {
         self.colorHex = colorHex
         self.isDefault = isDefault
         self.allowsContentModifications = allowsContentModifications
+        let comps = Self.parseTitleComponents(from: title)
+        self.parsedIsArchived = comps.isArchived
+        self.parsedIsSomeday = comps.isSomeday
+        self.parsedAreaName = comps.area
+        self.parsedProjectTitle = comps.project
+    }
+
+    public static func == (lhs: ReminderList, rhs: ReminderList) -> Bool {
+        lhs.id == rhs.id
+            && lhs.title == rhs.title
+            && lhs.sourceTitle == rhs.sourceTitle
+            && lhs.colorHex == rhs.colorHex
+            && lhs.isDefault == rhs.isDefault
+            && lhs.allowsContentModifications == rhs.allowsContentModifications
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(title)
+        hasher.combine(sourceTitle)
+        hasher.combine(colorHex)
+        hasher.combine(isDefault)
+        hasher.combine(allowsContentModifications)
     }
 
     public static let archivePrefix = "已归档"
@@ -168,39 +206,40 @@ public struct ReminderList: Identifiable, Hashable, Sendable {
     }
 
     public var isArchived: Bool {
-        Self.parseTitleComponents(from: title).isArchived
+        parsedIsArchived
     }
 
     public var isSomeday: Bool {
-        Self.parseTitleComponents(from: title).isSomeday
+        parsedIsSomeday
     }
 
     public var parsedAreaAndProject: (area: String, project: String)? {
-        Self.parseAreaAndProject(from: title)
+        guard let project = parsedProjectTitle else { return nil }
+        return (area: parsedAreaName, project: project)
     }
 
     public var isProjectList: Bool {
-        parsedAreaAndProject != nil
+        parsedProjectTitle != nil
     }
 
     public var hasArea: Bool {
-        !areaName.isEmpty
+        !parsedAreaName.isEmpty
     }
 
     public var isStandaloneProject: Bool {
-        isProjectList && !hasArea
+        parsedProjectTitle != nil && parsedAreaName.isEmpty
     }
 
     public var areaName: String {
-        Self.parseTitleComponents(from: title).area
+        parsedAreaName
     }
 
     public var displayTitle: String {
-        let comps = Self.parseTitleComponents(from: title)
-        return comps.project ?? comps.area
+        parsedProjectTitle ?? parsedAreaName
     }
 
     public var qualifiedDisplayTitle: String {
-        isProjectList ? (hasArea ? "\(areaName) / \(displayTitle)" : displayTitle) : title
+        guard let project = parsedProjectTitle else { return title }
+        return parsedAreaName.isEmpty ? project : "\(parsedAreaName) / \(project)"
     }
 }

@@ -12,17 +12,90 @@ struct TaskListView: View {
     @State private var dropTargetedTaskRowID: String?
     @State private var isCanvasDropTargeted = false
 
+    private enum ResolvedDestinationData {
+        case inbox([ReminderItem])
+        case today(daytime: [ReminderItem], evening: [ReminderItem])
+        case upcoming([ReminderSection])
+        case anytime([ReminderSection])
+        case someday([ReminderItem])
+        case area(String, [ReminderItem])
+        case project(String, [ReminderItem])
+        case logbook(LogbookPage)
+        case calendar
+
+        var tags: [String] {
+            var tagSet: Set<String> = []
+            func collect(_ items: [ReminderItem]) {
+                for item in items {
+                    for tag in item.displayTags {
+                        tagSet.insert(tag)
+                    }
+                }
+            }
+            switch self {
+            case .inbox(let items), .someday(let items), .area(_, let items), .project(_, let items):
+                collect(items)
+            case .today(let daytime, let evening):
+                collect(daytime)
+                collect(evening)
+            case .upcoming(let sections), .anytime(let sections):
+                for section in sections {
+                    collect(section.items)
+                }
+            case .logbook, .calendar:
+                return []
+            }
+            return tagSet.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        }
+    }
+
+    private func resolveDestinationData(now: Date, calendar: Calendar) -> ResolvedDestinationData {
+        switch state.selectedDestination {
+        case .smart(.inbox):
+            return .inbox(state.inboxReminders(now: now, calendar: calendar))
+        case .smart(.today):
+            return .today(
+                daytime: state.todayDaytimeReminders(now: now, calendar: calendar),
+                evening: state.todayEveningReminders(now: now, calendar: calendar)
+            )
+        case .smart(.upcoming):
+            return .upcoming(state.upcomingSections(now: now, calendar: calendar))
+        case .smart(.anytime):
+            return .anytime(state.anytimeSections(now: now, calendar: calendar))
+        case .smart(.someday):
+            return .someday(state.somedayReminders())
+        case .area(let areaName):
+            return .area(areaName, state.areaDirectTasks(for: areaName, includeCompleted: state.showCompletedInUserList))
+        case .project(let listID):
+            return .project(listID, state.projectTasks(for: listID, includeCompleted: state.showCompletedInUserList))
+        case .smart(.logbook):
+            return .logbook(state.logbookPage(limit: state.logbookDisplayLimit, applySelectedTagFilter: true, now: now, calendar: calendar))
+        case .smart(.calendar):
+            return .calendar
+        }
+    }
+
     var body: some View {
-        let logbookPage = (state.selectedDestination == .smart(.logbook))
-            ? state.logbookPage(limit: state.logbookDisplayLimit, applySelectedTagFilter: true)
-            : nil
-        let rowContext = makeRowContext()
+        let dateContext = TaskDateFormatter.DateContext()
+        let resolved = resolveDestinationData(now: dateContext.now, calendar: dateContext.calendar)
+        let logbookPage: LogbookPage? = {
+            if case .logbook(let page) = resolved { return page }
+            return nil
+        }()
+        let rowContext = makeRowContext(dateContext: dateContext)
+        let tags: [String] = {
+            switch resolved {
+            case .logbook, .calendar:
+                return state.availableTagsForCurrentView(now: dateContext.now, calendar: dateContext.calendar)
+            default:
+                return resolved.tags
+            }
+        }()
 
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
                 headerView(logbookPage: logbookPage)
 
-                let tags = state.availableTagsForCurrentView()
                 if !tags.isEmpty {
                     TagFilterBar(tags: tags, selectedTag: $state.selectedTagFilter)
                         .padding(.bottom, 6)
@@ -70,7 +143,7 @@ struct TaskListView: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
-                            contentForDestination(context: rowContext)
+                            contentForDestination(resolved: resolved, context: rowContext)
                         }
                         .padding(.horizontal, 26)
                         .padding(.top, 8)
@@ -518,6 +591,7 @@ struct TaskListView: View {
         let commitExpandedTrigger: UUID?
         let checklistAddTrigger: UUID?
         let subtaskAddTrigger: UUID?
+        let dateContext: TaskDateFormatter.DateContext
         let visibleIndexByID: [String: Int]
 
         func isSelected(_ id: String) -> Bool {
@@ -525,13 +599,13 @@ struct TaskListView: View {
         }
     }
 
-    private func makeRowContext() -> TaskRowContext {
+    private func makeRowContext(dateContext: TaskDateFormatter.DateContext) -> TaskRowContext {
         let selectedIDSet = state.selectedReminderIDs
         let primarySelectedID = state.selectedReminderID
         let hasSelection = !selectedIDSet.isEmpty || primarySelectedID != nil
         let visibleIndexByID: [String: Int] = {
             guard dropTargetedTaskRowID != nil else { return [:] }
-            let ordered = state.visibleOrderedItemIDs()
+            let ordered = state.visibleOrderedItemIDs(now: dateContext.now, calendar: dateContext.calendar)
             var map: [String: Int] = [:]
             map.reserveCapacity(ordered.count)
             for (idx, id) in ordered.enumerated() {
@@ -550,6 +624,7 @@ struct TaskListView: View {
             commitExpandedTrigger: state.commitExpandedTrigger,
             checklistAddTrigger: state.checklistAddTrigger,
             subtaskAddTrigger: state.subtaskAddTrigger,
+            dateContext: dateContext,
             visibleIndexByID: visibleIndexByID
         )
     }
@@ -557,23 +632,23 @@ struct TaskListView: View {
     // MARK: - Content Routing
 
     @ViewBuilder
-    private func contentForDestination(context: TaskRowContext) -> some View {
-        switch state.selectedDestination {
-        case .smart(.inbox):
-            let items = state.inboxReminders().filter(state.matchesTagFilter)
+    private func contentForDestination(resolved: ResolvedDestinationData, context: TaskRowContext) -> some View {
+        switch resolved {
+        case .inbox(let rawItems):
+            let items = rawItems.filter(state.matchesTagFilter)
             flatTaskList(items, showListName: false, context: context)
 
-        case .smart(.today):
-            let todayEvents = state.visibleCalendarEvents(onDay: Date())
-            let daytime = state.todayDaytimeReminders().filter(state.matchesTagFilter)
-            let evening = state.todayEveningReminders().filter(state.matchesTagFilter)
+        case .today(let rawDaytime, let rawEvening):
+            let todayEvents = state.visibleCalendarEvents(onDay: context.dateContext.now, calendar: context.dateContext.calendar)
+            let daytime = rawDaytime.filter(state.matchesTagFilter)
+            let evening = rawEvening.filter(state.matchesTagFilter)
             if todayEvents.isEmpty && daytime.isEmpty && evening.isEmpty {
                 emptyState(icon: SmartList.today.systemImage, message: SmartList.today.emptyMessage, color: Color(hex: SmartList.today.accentColorHex))
             } else {
                 if !todayEvents.isEmpty {
                     VStack(spacing: 4) {
                         ForEach(todayEvents) { event in
-                            CalendarEventRowView(event: event, day: Date(), compact: true)
+                            CalendarEventRowView(event: event, day: context.dateContext.now, compact: true)
                         }
                     }
                     .padding(.horizontal, 10)
@@ -608,32 +683,32 @@ struct TaskListView: View {
                 }
             }
 
-        case .smart(.upcoming):
-            let sections = state.upcomingSections()
+        case .upcoming(let rawSections):
+            let sections = rawSections
                 .map { ReminderSection(id: $0.id, title: $0.title, subtitle: $0.subtitle, accentHex: $0.accentHex, listID: $0.listID, date: $0.date, items: $0.items.filter(state.matchesTagFilter)) }
                 .filter { !$0.items.isEmpty }
             sectionedTaskList(sections, showListName: true, icon: SmartList.upcoming.systemImage, emptyMessage: SmartList.upcoming.emptyMessage, color: Color(hex: SmartList.upcoming.accentColorHex), context: context)
 
-        case .smart(.calendar):
+        case .calendar:
             EmptyView()
 
-        case .smart(.anytime):
-            let sections = state.anytimeSections()
+        case .anytime(let rawSections):
+            let sections = rawSections
                 .map { ReminderSection(id: $0.id, title: $0.title, subtitle: $0.subtitle, accentHex: $0.accentHex, listID: $0.listID, items: $0.items.filter(state.matchesTagFilter)) }
                 .filter { !$0.items.isEmpty }
             sectionedTaskList(sections, showListName: false, icon: SmartList.anytime.systemImage, emptyMessage: SmartList.anytime.emptyMessage, color: Color(hex: SmartList.anytime.accentColorHex), showProgressPie: true, context: context)
 
-        case .smart(.someday):
-            somedayContentView(context: context)
+        case .someday(let rawItems):
+            somedayContentView(rawItems: rawItems, context: context)
 
-        case .smart(.logbook):
+        case .logbook:
             EmptyView()
 
-        case .area(let areaName):
-            areaContentView(areaName: areaName, context: context)
+        case .area(let areaName, let rawDirectTasks):
+            areaContentView(areaName: areaName, rawDirectTasks: rawDirectTasks, context: context)
 
-        case .project(let listID):
-            projectContentView(projectListID: listID, context: context)
+        case .project(_, let rawTasks):
+            projectContentView(rawTasks: rawTasks, context: context)
         }
     }
 
@@ -717,9 +792,9 @@ struct TaskListView: View {
     }
 
     @ViewBuilder
-    private func somedayContentView(context: TaskRowContext) -> some View {
+    private func somedayContentView(rawItems: [ReminderItem], context: TaskRowContext) -> some View {
         let projects = state.somedayProjectLists
-        let items = state.somedayReminders().filter(state.matchesTagFilter)
+        let items = rawItems.filter(state.matchesTagFilter)
         if projects.isEmpty && items.isEmpty {
             emptyState(
                 icon: SmartList.someday.systemImage,
@@ -837,13 +912,13 @@ struct TaskListView: View {
     }
 
     @ViewBuilder
-    private func areaContentView(areaName: String, context: TaskRowContext) -> some View {
+    private func areaContentView(areaName: String, rawDirectTasks: [ReminderItem], context: TaskRowContext) -> some View {
         let areaGroups = state.areaGroups
         let allProjects = state.areaGroup(named: areaName)?.projectLists ?? []
         let projects = state.isAreaArchived(areaName)
             ? allProjects
             : allProjects.filter { !state.isProjectArchived($0) && !state.isProjectSomeday($0) }
-        let directTasks = state.areaDirectTasks(for: areaName, includeCompleted: state.showCompletedInUserList).filter(state.matchesTagFilter)
+        let directTasks = rawDirectTasks.filter(state.matchesTagFilter)
         let areaColor = Color(hex: state.currentAccentHex)
 
         if projects.isEmpty && directTasks.isEmpty {
@@ -1114,8 +1189,8 @@ struct TaskListView: View {
     }
 
     @ViewBuilder
-    private func projectContentView(projectListID: String, context: TaskRowContext) -> some View {
-        let tasks = state.projectTasks(for: projectListID, includeCompleted: state.showCompletedInUserList).filter(state.matchesTagFilter)
+    private func projectContentView(rawTasks: [ReminderItem], context: TaskRowContext) -> some View {
+        let tasks = rawTasks.filter(state.matchesTagFilter)
         let accent = Color(hex: state.currentAccentHex)
 
         if tasks.isEmpty {
@@ -1262,6 +1337,7 @@ struct TaskListView: View {
             checklistAddTrigger: context.checklistAddTrigger,
             subtaskAddTrigger: context.subtaskAddTrigger,
             nestingDepth: entry.depth,
+            dateContext: context.dateContext,
             parentBreadcrumbTitle: parentBreadcrumb,
             subtaskProgress: (completed: entry.completedSubtaskCount, total: entry.subtaskCount),
             isSubtasksCollapsed: entry.isSubtasksCollapsed,

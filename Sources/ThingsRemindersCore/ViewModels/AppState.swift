@@ -350,10 +350,28 @@ public final class AppState {
     private var undoStack: [UndoEntry] = []
     private var redoStack: [UndoEntry] = []
     private var pendingCustomUndo: (@MainActor () async -> Void)?
+    private struct SidebarCountsSnapshot {
+        let dayStart: Date
+        let inbox: Int
+        let today: Int
+        let overdue: Int
+        let upcoming: Int
+        let anytime: Int
+        let someday: Int
+    }
+
     private var loadedEventRange: (start: Date, end: Date)?
+    @ObservationIgnored private var lastCalendarSyncedAt: Date?
 
     @ObservationIgnored private var cachedListsByID: [String: ReminderList]?
     @ObservationIgnored private var cachedInboxListIDs: Set<String>?
+    @ObservationIgnored private var cachedInactiveListIDs: Set<String>?
+    @ObservationIgnored private var cachedCategorizedLists: [ReminderList]?
+    @ObservationIgnored private var cachedActiveCategorizedLists: [ReminderList]?
+    @ObservationIgnored private var cachedAllProjectLists: [ReminderList]?
+    @ObservationIgnored private var cachedSomedayProjectLists: [ReminderList]?
+    @ObservationIgnored private var cachedArchivedAreaGroups: [AreaGroup]?
+    @ObservationIgnored private var cachedArchivedStandaloneProjects: [ReminderList]?
     @ObservationIgnored private var cachedAllAreaGroups: [AreaGroup]?
     @ObservationIgnored private var cachedAreaGroupByLowerName: [String: AreaGroup]?
     @ObservationIgnored private var cachedActiveAreaGroups: [AreaGroup]?
@@ -361,6 +379,7 @@ public final class AppState {
     @ObservationIgnored private var cachedAreaOrderSnapshot: [String]?
     @ObservationIgnored private var cachedProjectOrderSnapshot: [String: [String]]?
 
+    @ObservationIgnored private var cachedReminderByID: [String: ReminderItem]?
     @ObservationIgnored private var cachedAllKnownTags: [String]?
     @ObservationIgnored private var cachedSortedCompletedReminders: [ReminderItem]?
     @ObservationIgnored private var cachedLogbookTags: [String]?
@@ -372,19 +391,29 @@ public final class AppState {
     @ObservationIgnored private var cachedReminderByLinkID: [String: ReminderItem]?
     @ObservationIgnored private var cachedChildrenByParentID: [String: [ReminderItem]]?
     @ObservationIgnored private var cachedSubtaskProgressByParentID: [String: (completed: Int, total: Int)]?
+    @ObservationIgnored private var cachedSidebarCounts: SidebarCountsSnapshot?
 
     private func invalidateListDerivedCaches() {
         cachedListsByID = nil
         cachedInboxListIDs = nil
+        cachedInactiveListIDs = nil
+        cachedCategorizedLists = nil
+        cachedActiveCategorizedLists = nil
+        cachedAllProjectLists = nil
+        cachedSomedayProjectLists = nil
+        cachedArchivedAreaGroups = nil
+        cachedArchivedStandaloneProjects = nil
         cachedAllAreaGroups = nil
         cachedAreaGroupByLowerName = nil
         cachedActiveAreaGroups = nil
         cachedStandaloneProjects = nil
         cachedAreaOrderSnapshot = nil
         cachedProjectOrderSnapshot = nil
+        cachedSidebarCounts = nil
     }
 
     private func invalidateReminderDerivedCaches() {
+        cachedReminderByID = nil
         cachedAllKnownTags = nil
         cachedSortedCompletedReminders = nil
         cachedLogbookTags = nil
@@ -396,6 +425,7 @@ public final class AppState {
         cachedReminderByLinkID = nil
         cachedChildrenByParentID = nil
         cachedSubtaskProgressByParentID = nil
+        cachedSidebarCounts = nil
     }
 
     public var windowTitle: String {
@@ -501,7 +531,7 @@ public final class AppState {
         }
     }
 
-    public func refresh() async {
+    public func refresh(showLoading: Bool = true, includeCalendarIfFresh: Bool = true) async {
         authState = store.authorizationState()
         guard authState == .fullAccess else { return }
 
@@ -510,23 +540,38 @@ public final class AppState {
         hasPendingRefresh = false
         reloadDebounceTask?.cancel()
 
-        isLoading = true
+        if showLoading {
+            isLoading = true
+        }
         defer {
-            if generation == refreshGeneration {
+            if showLoading && generation == refreshGeneration {
                 isLoading = false
             }
         }
 
         do {
-            let canFetchCalendar = (store.calendarAuthorizationState() == .fullAccess)
+            let canFetchCalendarAuth = (store.calendarAuthorizationState() == .fullAccess)
             let anchorDate = calendarSelectedDate
-            let eventRange = canFetchCalendar ? calendarFetchRange(around: anchorDate, calendar: .current) : nil
+            let isCalendarFresh: Bool = {
+                guard !includeCalendarIfFresh,
+                      let lastCalendarSyncedAt,
+                      Date().timeIntervalSince(lastCalendarSyncedAt) < 60,
+                      let loaded = loadedEventRange,
+                      !systemCalendars.isEmpty,
+                      let reqStart = Calendar.current.date(byAdding: .month, value: -1, to: Calendar.current.startOfDay(for: anchorDate)),
+                      let reqEnd = Calendar.current.date(byAdding: .month, value: 2, to: Calendar.current.startOfDay(for: anchorDate)) else {
+                    return false
+                }
+                return loaded.start <= reqStart && loaded.end >= reqEnd
+            }()
+            let shouldFetchCalendar = canFetchCalendarAuth && !isCalendarFresh
+            let eventRange = shouldFetchCalendar ? calendarFetchRange(around: anchorDate, calendar: .current) : nil
 
             async let fetchedListsTask = store.fetchLists()
             async let fetchedRemindersTask = store.fetchAllReminders()
-            async let fetchedCalendarsTask: [SystemCalendarInfo] = canFetchCalendar ? await store.fetchSystemCalendars() : []
+            async let fetchedCalendarsTask: [SystemCalendarInfo] = shouldFetchCalendar ? await store.fetchSystemCalendars() : []
             async let fetchedEventsResultTask: Result<[CalendarEventItem], Error>? = {
-                guard canFetchCalendar, let eventRange else { return nil }
+                guard shouldFetchCalendar, let eventRange else { return nil }
                 do {
                     return .success(try await store.fetchCalendarEvents(from: eventRange.start, to: eventRange.end))
                 } catch {
@@ -540,45 +585,55 @@ public final class AppState {
             let partitioned = AppConfigCodec.partition(fetchedReminders)
             RemindersAppConfigStore.applyFetchedConfig(partitioned.configReminder, to: bridge)
 
+            let listsChanged = (lists != fetchedLists)
+            let remindersChanged = (reminders != partitioned.userReminders)
             isApplyingBulkSnapshot = true
-            lists = fetchedLists
-            reminders = partitioned.userReminders
+            if listsChanged {
+                lists = fetchedLists
+                bridge.cachedLists = fetchedLists
+            }
+            if remindersChanged {
+                reminders = partitioned.userReminders
+                bridge.cachedReminders = partitioned.userReminders
+            }
             isApplyingBulkSnapshot = false
-            bridge.cachedLists = fetchedLists
-            bridge.cachedReminders = partitioned.userReminders
             bridge.hasLoadedSnapshot = true
-            syncBridgeTodayBadgeCount()
+            if listsChanged || remindersChanged {
+                syncBridgeTodayBadgeCount()
+            }
             lastSyncedAt = Date()
             errorMessage = nil
 
-            let validAreaNames = Set(allAreaGroups.map(\.name))
-            bridge.pruneCollapsedAreas(validAreaNames: validAreaNames)
-            bridge.pruneManualAreaOrder(validAreaNames: validAreaNames)
-            var validProjectIDsByArea: [String: Set<String>] = [:]
-            for group in allAreaGroups where !group.projectLists.isEmpty {
-                validProjectIDsByArea[group.name.lowercased()] = Set(group.projectLists.map(\.id))
-            }
-            if !standaloneProjects.isEmpty {
-                validProjectIDsByArea[Self.standaloneProjectOrderKey] = Set(standaloneProjects.map(\.id))
-            }
-            bridge.pruneManualProjectOrder(validProjectIDsByArea: validProjectIDsByArea)
+            if listsChanged {
+                let validAreaNames = Set(allAreaGroups.map(\.name))
+                bridge.pruneCollapsedAreas(validAreaNames: validAreaNames)
+                bridge.pruneManualAreaOrder(validAreaNames: validAreaNames)
+                var validProjectIDsByArea: [String: Set<String>] = [:]
+                for group in allAreaGroups where !group.projectLists.isEmpty {
+                    validProjectIDsByArea[group.name.lowercased()] = Set(group.projectLists.map(\.id))
+                }
+                if !standaloneProjects.isEmpty {
+                    validProjectIDsByArea[Self.standaloneProjectOrderKey] = Set(standaloneProjects.map(\.id))
+                }
+                bridge.pruneManualProjectOrder(validProjectIDsByArea: validProjectIDsByArea)
 
-            // Keep selected destination valid if an Area or Project list was deleted externally.
-            switch selectedDestination {
-            case .area(let areaName):
-                if areaGroup(named: areaName) == nil {
-                    selectedDestination = .smart(.today)
+                // Keep selected destination valid if an Area or Project list was deleted externally.
+                switch selectedDestination {
+                case .area(let areaName):
+                    if areaGroup(named: areaName) == nil {
+                        selectedDestination = .smart(.today)
+                    }
+                case .project(let listID):
+                    if projectList(for: listID) == nil {
+                        selectedDestination = .smart(.today)
+                    }
+                case .smart:
+                    break
                 }
-            case .project(let listID):
-                if projectList(for: listID) == nil {
-                    selectedDestination = .smart(.today)
-                }
-            case .smart:
-                break
             }
 
             calendarAuthState = store.calendarAuthorizationState()
-            if canFetchCalendar, calendarAuthState == .fullAccess, let eventRange {
+            if shouldFetchCalendar, calendarAuthState == .fullAccess, let eventRange {
                 let fetchedCalendars = await fetchedCalendarsTask
                 let fetchedEventsResult = await fetchedEventsResultTask
                 guard generation == refreshGeneration else { return }
@@ -595,7 +650,7 @@ public final class AppState {
                 case nil:
                     await refreshCalendarEvents(around: anchorDate, force: true)
                 }
-            } else if calendarAuthState == .fullAccess {
+            } else if calendarAuthState == .fullAccess && !isCalendarFresh {
                 await refreshCalendarEvents(around: calendarSelectedDate, force: true)
             }
         } catch {
@@ -618,7 +673,7 @@ public final class AppState {
                 self.hasPendingRefresh = true
                 return
             }
-            await self.refresh()
+            await self.refresh(showLoading: !self.bridge.hasLoadedSnapshot, includeCalendarIfFresh: false)
         }
     }
 
@@ -681,6 +736,7 @@ public final class AppState {
         systemCalendars = fetchedCalendars
         calendarEvents = fetchedEvents
         loadedEventRange = (start: rangeStart, end: rangeEnd)
+        lastCalendarSyncedAt = Date()
         bridge.cachedSystemCalendars = fetchedCalendars
         bridge.cachedCalendarEvents = fetchedEvents
         bridge.cachedEventRangeStart = rangeStart
@@ -859,12 +915,16 @@ public final class AppState {
     }
 
     private var inactiveListIDs: Set<String> {
-        let pool = inboxListIDs
         let currentLists = lists
+        if let cache = cachedInactiveListIDs {
+            return cache
+        }
+        let pool = inboxListIDs
         var ids: Set<String> = []
         for list in currentLists where !pool.contains(list.id) && (list.isArchived || list.isSomeday) {
             ids.insert(list.id)
         }
+        cachedInactiveListIDs = ids
         return ids
     }
 
@@ -951,8 +1011,14 @@ public final class AppState {
 
     /// User lists representing categorized Areas and Projects (excludes Inbox-pool lists).
     public var categorizedLists: [ReminderList] {
+        let currentLists = lists
+        if let cache = cachedCategorizedLists {
+            return cache
+        }
         let pool = inboxListIDs
-        return lists.filter { !pool.contains($0.id) }
+        let filtered = currentLists.filter { !pool.contains($0.id) }
+        cachedCategorizedLists = filtered
+        return filtered
     }
 
     // MARK: - Sub-To-Do Hierarchy (Stored via [parent:<externalID>] in EKReminder.notes)
@@ -1385,7 +1451,11 @@ public final class AppState {
     }
 
     public var somedayProjectLists: [ReminderList] {
-        categorizedLists
+        _ = lists
+        if let cache = cachedSomedayProjectLists {
+            return cache
+        }
+        let result = categorizedLists
             .filter { $0.isProjectList && $0.isSomeday && !$0.isArchived }
             .sorted { lhs, rhs in
                 if lhs.hasArea != rhs.hasArea { return !lhs.hasArea }
@@ -1393,6 +1463,8 @@ public final class AppState {
                 if areaCmp != .orderedSame { return areaCmp == .orderedAscending }
                 return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
             }
+        cachedSomedayProjectLists = result
+        return result
     }
 
     // MARK: - Areas & Projects (Pure-Text "分区/项目", "项目/独立项目" & "已归档/..." Native Lists)
@@ -1503,7 +1575,11 @@ public final class AppState {
     }
 
     public var archivedAreaGroups: [AreaGroup] {
-        allAreaGroups.compactMap { group in
+        ensureAreaGroupCaches()
+        if let cache = cachedArchivedAreaGroups {
+            return cache
+        }
+        let result = allAreaGroups.compactMap { group -> AreaGroup? in
             let hasActive = group.directLists.contains { !$0.isArchived && !$0.isSomeday }
                 || group.projectLists.contains { !$0.isArchived && !$0.isSomeday }
             let archivedDirects = group.directLists.filter(\.isArchived)
@@ -1511,10 +1587,16 @@ public final class AppState {
             guard !hasActive && (!archivedDirects.isEmpty || !archivedProjects.isEmpty) else { return nil }
             return AreaGroup(name: group.name, directLists: archivedDirects, projectLists: archivedProjects)
         }
+        cachedArchivedAreaGroups = result
+        return result
     }
 
     public var archivedStandaloneProjects: [ReminderList] {
-        categorizedLists
+        _ = lists
+        if let cache = cachedArchivedStandaloneProjects {
+            return cache
+        }
+        let result = categorizedLists
             .filter { $0.isProjectList && $0.isArchived && (!$0.hasArea || !isAreaArchived($0.areaName)) }
             .sorted { lhs, rhs in
                 if lhs.hasArea != rhs.hasArea { return !lhs.hasArea }
@@ -1522,6 +1604,8 @@ public final class AppState {
                 if areaCmp != .orderedSame { return areaCmp == .orderedAscending }
                 return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
             }
+        cachedArchivedStandaloneProjects = result
+        return result
     }
 
     public var archivedTotalCount: Int {
@@ -1529,11 +1613,22 @@ public final class AppState {
     }
 
     public var activeCategorizedLists: [ReminderList] {
-        categorizedLists.filter { !isListInactive($0.id) }
+        _ = lists
+        if let cache = cachedActiveCategorizedLists {
+            return cache
+        }
+        let inactive = inactiveListIDs
+        let result = categorizedLists.filter { !inactive.contains($0.id) }
+        cachedActiveCategorizedLists = result
+        return result
     }
 
     public var allProjectLists: [ReminderList] {
-        categorizedLists
+        _ = lists
+        if let cache = cachedAllProjectLists {
+            return cache
+        }
+        let result = categorizedLists
             .filter { $0.isProjectList && !$0.isArchived && !$0.isSomeday }
             .sorted { lhs, rhs in
                 if lhs.hasArea != rhs.hasArea { return !lhs.hasArea }
@@ -1541,6 +1636,8 @@ public final class AppState {
                 if areaCmp != .orderedSame { return areaCmp == .orderedAscending }
                 return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
             }
+        cachedAllProjectLists = result
+        return result
     }
 
     public var allProjectListsIncludingArchived: [ReminderList] {
@@ -2321,7 +2418,16 @@ public final class AppState {
 
     public func reminder(for id: String?) -> ReminderItem? {
         guard let id else { return nil }
-        return reminders.first(where: { $0.id == id })
+        let currentReminders = reminders
+        if let cache = cachedReminderByID {
+            return cache[id]
+        }
+        var map: [String: ReminderItem] = Dictionary(minimumCapacity: currentReminders.count)
+        for item in currentReminders {
+            map[item.id] = item
+        }
+        cachedReminderByID = map
+        return map[id]
     }
 
     // MARK: - Smart List Queries (Deterministic for Testing)
@@ -2364,7 +2470,89 @@ public final class AppState {
         return applyManualTaskOrder(items, bucketKey: SidebarDestination.smart(.today).id)
     }
 
+    private func sidebarCountsForCurrentDay(now: Date, calendar: Calendar) -> SidebarCountsSnapshot? {
+        _ = lists
+        _ = reminders
+        let isDefaultCalendar = (calendar == .current)
+        let startOfToday = calendar.startOfDay(for: now)
+        if isDefaultCalendar, let cached = cachedSidebarCounts, cached.dayStart == startOfToday {
+            return cached
+        }
+        guard let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) else {
+            return nil
+        }
+
+        let pool = inboxListIDs
+        let inactive = inactiveListIDs
+        var activeAreaListIDs: Set<String> = []
+        for proj in standaloneProjects { activeAreaListIDs.insert(proj.id) }
+        for area in areaGroups {
+            for list in area.directLists { activeAreaListIDs.insert(list.id) }
+            for proj in area.projectLists { activeAreaListIDs.insert(proj.id) }
+        }
+
+        var inboxCount = 0
+        var todayCount = 0
+        var overdueCount = 0
+        var upcomingCount = 0
+        var anytimeCount = 0
+        var somedayCount = somedayProjectLists.count
+
+        for item in openReminders {
+            let inPool = pool.contains(item.listID)
+            let isInactive = inactive.contains(item.listID)
+            let schedule = item.effectiveScheduleDate
+
+            if inPool && schedule == nil && !item.isSomeday && !item.isAnytimeExplicit
+                && !isSubtaskBelongingToNonInboxParent(item) {
+                inboxCount &+= 1
+            }
+
+            if !isInactive, let schedule {
+                if schedule < startOfToday {
+                    overdueCount &+= 1
+                    todayCount &+= 1
+                } else if schedule < startOfTomorrow {
+                    todayCount &+= 1
+                } else {
+                    upcomingCount &+= 1
+                }
+            }
+
+            if !item.isSomeday && (schedule == nil || schedule! < startOfTomorrow) {
+                if inPool {
+                    if schedule != nil || item.isAnytimeExplicit {
+                        anytimeCount &+= 1
+                    }
+                } else if activeAreaListIDs.contains(item.listID) {
+                    anytimeCount &+= 1
+                }
+            }
+
+            if item.isSomeday && !isInactive {
+                somedayCount &+= 1
+            }
+        }
+
+        let snapshot = SidebarCountsSnapshot(
+            dayStart: startOfToday,
+            inbox: inboxCount,
+            today: todayCount,
+            overdue: overdueCount,
+            upcoming: upcomingCount,
+            anytime: anytimeCount,
+            someday: somedayCount
+        )
+        if isDefaultCalendar && calendar.isDateInToday(now) {
+            cachedSidebarCounts = snapshot
+        }
+        return snapshot
+    }
+
     public func overdueCountForToday(now: Date = Date(), calendar: Calendar = .current) -> Int {
+        if let snapshot = sidebarCountsForCurrentDay(now: now, calendar: calendar) {
+            return snapshot.overdue
+        }
         let inactive = inactiveListIDs
         let startOfToday = calendar.startOfDay(for: now)
         var count = 0
@@ -2728,87 +2916,18 @@ public final class AppState {
         switch smartList {
         case .calendar, .logbook:
             return 0
-        case .inbox:
-            let pool = inboxListIDs
-            var count = 0
-            for item in openReminders {
-                if pool.contains(item.listID)
-                    && item.dueDate == nil && item.startDate == nil
-                    && !item.isSomeday && !item.isAnytimeExplicit
-                    && !isSubtaskBelongingToNonInboxParent(item) {
-                    count &+= 1
-                }
-            }
-            return count
-        case .today:
-            let inactive = inactiveListIDs
-            let startOfToday = calendar.startOfDay(for: now)
-            guard let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) else {
+        case .inbox, .today, .upcoming, .anytime, .someday:
+            guard let snapshot = sidebarCountsForCurrentDay(now: now, calendar: calendar) else {
                 return 0
             }
-            var count = 0
-            for item in openReminders {
-                guard !inactive.contains(item.listID),
-                      let schedule = item.effectiveScheduleDate else {
-                    continue
-                }
-                if schedule < startOfTomorrow {
-                    count &+= 1
-                }
+            switch smartList {
+            case .inbox: return snapshot.inbox
+            case .today: return snapshot.today
+            case .upcoming: return snapshot.upcoming
+            case .anytime: return snapshot.anytime
+            case .someday: return snapshot.someday
+            case .calendar, .logbook: return 0
             }
-            return count
-        case .upcoming:
-            let inactive = inactiveListIDs
-            let startOfToday = calendar.startOfDay(for: now)
-            guard let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) else {
-                return 0
-            }
-            var count = 0
-            for item in openReminders {
-                guard !inactive.contains(item.listID),
-                      let schedule = item.effectiveScheduleDate else {
-                    continue
-                }
-                if schedule >= startOfTomorrow {
-                    count &+= 1
-                }
-            }
-            return count
-        case .anytime:
-            let pool = inboxListIDs
-            var activeAreaListIDs: Set<String> = []
-            for proj in standaloneProjects { activeAreaListIDs.insert(proj.id) }
-            for area in areaGroups {
-                for list in area.directLists { activeAreaListIDs.insert(list.id) }
-                for proj in area.projectLists { activeAreaListIDs.insert(proj.id) }
-            }
-            let startOfToday = calendar.startOfDay(for: now)
-            guard let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) else {
-                return 0
-            }
-            var count = 0
-            for item in openReminders {
-                guard !item.isSomeday else { continue }
-                let schedule = item.effectiveScheduleDate
-                if let schedule, schedule >= startOfTomorrow { continue }
-                if pool.contains(item.listID) {
-                    if schedule != nil || item.isAnytimeExplicit {
-                        count &+= 1
-                    }
-                } else if activeAreaListIDs.contains(item.listID) {
-                    count &+= 1
-                }
-            }
-            return count
-        case .someday:
-            let inactive = inactiveListIDs
-            var count = somedayProjectLists.count
-            for item in openReminders {
-                if item.isSomeday && !inactive.contains(item.listID) {
-                    count &+= 1
-                }
-            }
-            return count
         }
     }
 

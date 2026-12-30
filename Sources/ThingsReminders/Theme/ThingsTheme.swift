@@ -162,6 +162,23 @@ extension Color {
 }
 
 enum TaskDateFormatter {
+    struct DateContext {
+        let now: Date
+        let calendar: Calendar
+        let startOfToday: Date
+        let startOfTomorrow: Date
+        let currentYear: Int
+
+        init(now: Date = Date(), calendar: Calendar = .current) {
+            self.now = now
+            self.calendar = calendar
+            let today = calendar.startOfDay(for: now)
+            self.startOfToday = today
+            self.startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+            self.currentYear = calendar.component(.year, from: now)
+        }
+    }
+
     static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "zh_CN")
@@ -191,6 +208,10 @@ enum TaskDateFormatter {
     }()
 
     static func badgeText(for item: ReminderItem, now: Date = Date(), calendar: Calendar = .current) -> (text: String, isOverdue: Bool, isEvening: Bool)? {
+        badgeText(for: item, context: DateContext(now: now, calendar: calendar))
+    }
+
+    static func badgeText(for item: ReminderItem, context: DateContext) -> (text: String, isOverdue: Bool, isEvening: Bool)? {
         guard let due = item.dueDate else {
             if item.isSomeday {
                 return ("某天", false, false)
@@ -202,16 +223,20 @@ enum TaskDateFormatter {
             return (monthDayFormatter.string(from: due), false, false)
         }
 
-        if item.isOverdue(now: now, calendar: calendar) {
+        let calendar = context.calendar
+        let startOfToday = context.startOfToday
+
+        if due < startOfToday {
             let startDue = calendar.startOfDay(for: due)
-            let startNow = calendar.startOfDay(for: now)
-            let days = calendar.dateComponents([.day], from: startDue, to: startNow).day ?? 1
+            let days = calendar.dateComponents([.day], from: startDue, to: startOfToday).day ?? 1
             return (days <= 1 ? "昨天" : "逾期 \(days)天", true, false)
         }
 
-        if calendar.isDate(due, inSameDayAs: now) {
+        let startOfTomorrow = context.startOfTomorrow
+        if due < startOfTomorrow {
             if item.hasDueTime {
-                return (timeFormatter.string(from: due), false, item.isEvening(now: now, calendar: calendar))
+                let isEve = item.hasEveningTag || calendar.component(.hour, from: due) >= 18
+                return (timeFormatter.string(from: due), false, isEve)
             }
             if item.hasEveningTag {
                 return ("今晚", false, true)
@@ -219,16 +244,15 @@ enum TaskDateFormatter {
             return ("今天", false, false)
         }
 
-        let startNow = calendar.startOfDay(for: now)
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: startNow),
-           calendar.isDate(due, inSameDayAs: tomorrow) {
+        if let dayAfterTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfTomorrow),
+           due < dayAfterTomorrow {
             if item.hasDueTime {
                 return ("明天 \(timeFormatter.string(from: due))", false, false)
             }
             return ("明天", false, false)
         }
 
-        let sameYear = calendar.component(.year, from: due) == calendar.component(.year, from: now)
+        let sameYear = calendar.component(.year, from: due) == context.currentYear
         let formatter = sameYear ? monthDayFormatter : fullDateFormatter
         return (formatter.string(from: due), false, false)
     }
@@ -239,9 +263,18 @@ enum TaskDateFormatter {
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> (text: String, isOverdue: Bool)? {
+        deadlineBadgeText(for: deadline, isCompleted: isCompleted, context: DateContext(now: now, calendar: calendar))
+    }
+
+    static func deadlineBadgeText(
+        for deadline: Date?,
+        isCompleted: Bool,
+        context: DateContext
+    ) -> (text: String, isOverdue: Bool)? {
         guard let deadline else { return nil }
 
-        let sameYear = calendar.component(.year, from: deadline) == calendar.component(.year, from: now)
+        let calendar = context.calendar
+        let sameYear = calendar.component(.year, from: deadline) == context.currentYear
         let formattedDate = (sameYear ? monthDayFormatter : fullDateFormatter).string(from: deadline)
 
         if isCompleted {
@@ -249,8 +282,7 @@ enum TaskDateFormatter {
         }
 
         let startDeadline = calendar.startOfDay(for: deadline)
-        let startNow = calendar.startOfDay(for: now)
-        let dayDiff = calendar.dateComponents([.day], from: startNow, to: startDeadline).day ?? 0
+        let dayDiff = calendar.dateComponents([.day], from: context.startOfToday, to: startDeadline).day ?? 0
 
         if dayDiff < 0 {
             return ("截止 逾期 \(abs(dayDiff))天", true)

@@ -76,7 +76,7 @@ struct CalendarPageView: View {
             let selectedEvents = isSelectedDayInGrid
                 ? (groupedEvents[selectedDayStart] ?? [])
                 : state.visibleCalendarEvents(onDay: state.calendarSelectedDate, calendar: calendar)
-            let selectedItems = (isSelectedDayInGrid && !state.showCompletedInUserList
+            let selectedItems = (isSelectedDayInGrid
                 ? (grouped[selectedDayStart] ?? [])
                 : state.reminders(
                     onDay: state.calendarSelectedDate,
@@ -84,6 +84,9 @@ struct CalendarPageView: View {
                     calendar: calendar
                 ))
                 .filter(state.matchesTagFilter)
+            let todayStart = calendar.startOfDay(for: now)
+            let displayedMonthStart = CalendarGridHelper.startOfMonth(for: displayedMonth, calendar: calendar)
+            let dropTargetedDayStart = dropTargetedDay.map { calendar.startOfDay(for: $0) }
             let overdueCount = state.overdueCountForToday(now: now, calendar: calendar)
             let rowCount = max(1, days.count / 7)
 
@@ -206,6 +209,10 @@ struct CalendarPageView: View {
                                             events: dayEvents,
                                             items: dayItems,
                                             now: now,
+                                            todayStart: todayStart,
+                                            selectedDayStart: selectedDayStart,
+                                            displayedMonthStart: displayedMonthStart,
+                                            dropTargetedDayStart: dropTargetedDayStart,
                                             minHeight: mode == .month ? computedMonthCellHeight : weekCellHeight,
                                             maxChips: mode == .month ? monthMaxChips : 8
                                         )
@@ -547,14 +554,18 @@ struct CalendarPageView: View {
         events: [CalendarEventItem],
         items: [ReminderItem],
         now: Date,
+        todayStart: Date,
+        selectedDayStart: Date,
+        displayedMonthStart: Date,
+        dropTargetedDayStart: Date?,
         minHeight: CGFloat,
         maxChips: Int
     ) -> some View {
         let dayStart = calendar.startOfDay(for: day)
-        let isToday = calendar.isDate(dayStart, inSameDayAs: now)
-        let isSelected = calendar.isDate(dayStart, inSameDayAs: state.calendarSelectedDate)
-        let isCurrentMonth = mode == .week || calendar.isDate(dayStart, equalTo: displayedMonth, toGranularity: .month)
-        let isDropTarget = dropTargetedDay.map { calendar.isDate($0, inSameDayAs: dayStart) } ?? false
+        let isToday = (dayStart == todayStart)
+        let isSelected = (dayStart == selectedDayStart)
+        let isCurrentMonth = mode == .week || calendar.isDate(dayStart, equalTo: displayedMonthStart, toGranularity: .month)
+        let isDropTarget = (dropTargetedDayStart == dayStart)
         let dayNumber = calendar.component(.day, from: dayStart)
         let allocation = allocateChipSlots(eventCount: events.count, taskCount: items.count, maxChips: maxChips)
         let totalCount = events.count + items.count

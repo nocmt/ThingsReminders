@@ -107,6 +107,20 @@ public enum NotesCodec {
         } else {
             normalized = rawNotes
         }
+
+        // Fast path: plain prose with no metadata markers (`[`) or tags (`#`).
+        let normalizedUTF8 = normalized.utf8
+        if !normalizedUTF8.contains(UInt8(ascii: "[")) && !normalizedUTF8.contains(UInt8(ascii: "#")) {
+            var lines = normalized.components(separatedBy: "\n")[...]
+            while let first = lines.first, first.trimmingCharacters(in: .whitespaces).isEmpty {
+                lines.removeFirst()
+            }
+            while let last = lines.last, last.trimmingCharacters(in: .whitespaces).isEmpty {
+                lines.removeLast()
+            }
+            return ParsedNotes(body: lines.isEmpty ? "" : lines.joined(separator: "\n"))
+        }
+
         let lines = normalized.components(separatedBy: "\n")
 
         var bodyLines: [String] = []

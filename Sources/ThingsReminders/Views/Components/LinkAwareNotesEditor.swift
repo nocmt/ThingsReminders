@@ -101,12 +101,15 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
         }
         let usedHeight = ceil(layoutManager.usedRect(for: textContainer).height + textView.textContainerInset.height * 2 + 2)
         let clampedHeight = min(maxHeight, max(minHeight, usedHeight))
+        context.coordinator.lastReportedHeight = clampedHeight
         return CGSize(width: targetWidth > 0 ? targetWidth : 200, height: clampedHeight)
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: LinkAwareNotesEditor
         var lastSyncedText: String = ""
+        var lastAppliedLinks: [DetectedNoteLink] = []
+        var lastReportedHeight: CGFloat = 0
 
         init(parent: LinkAwareNotesEditor) {
             self.parent = parent
@@ -123,7 +126,17 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
                 parent.text = updated
             }
             applyLinkHighlighting(to: textView)
-            textView.enclosingScrollView?.invalidateIntrinsicContentSize()
+            if let textContainer = textView.textContainer,
+               let layoutManager = textView.layoutManager {
+                let usedHeight = ceil(layoutManager.usedRect(for: textContainer).height + textView.textContainerInset.height * 2 + 2)
+                let clampedHeight = min(parent.maxHeight, max(parent.minHeight, usedHeight))
+                if abs(clampedHeight - lastReportedHeight) > 0.5 {
+                    lastReportedHeight = clampedHeight
+                    textView.enclosingScrollView?.invalidateIntrinsicContentSize()
+                }
+            } else {
+                textView.enclosingScrollView?.invalidateIntrinsicContentSize()
+            }
         }
 
         func textDidEndEditing(_ notification: Notification) {
@@ -164,6 +177,10 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
             let fullRange = NSRange(location: 0, length: storage.length)
             let selectedRanges = textView.selectedRanges
             let links = NotesLinkDetector.detectLinks(in: fullText)
+            if links.isEmpty && lastAppliedLinks.isEmpty {
+                return
+            }
+            lastAppliedLinks = links
 
             storage.beginEditing()
             if fullRange.length > 0 {

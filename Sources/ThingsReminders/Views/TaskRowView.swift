@@ -16,6 +16,7 @@ struct TaskRowView: View {
     var checklistAddTrigger: UUID? = nil
     var subtaskAddTrigger: UUID? = nil
     var nestingDepth: Int = 0
+    var dateContext: TaskDateFormatter.DateContext? = nil
     var parentBreadcrumbTitle: String? = nil
     var subtaskProgress: (completed: Int, total: Int) = (0, 0)
     var isSubtasksCollapsed: Bool = false
@@ -80,6 +81,7 @@ struct TaskRowView: View {
         checklistAddTrigger: UUID? = nil,
         subtaskAddTrigger: UUID? = nil,
         nestingDepth: Int = 0,
+        dateContext: TaskDateFormatter.DateContext? = nil,
         parentBreadcrumbTitle: String? = nil,
         subtaskProgress: (completed: Int, total: Int) = (0, 0),
         isSubtasksCollapsed: Bool = false,
@@ -120,6 +122,7 @@ struct TaskRowView: View {
         self.checklistAddTrigger = checklistAddTrigger
         self.subtaskAddTrigger = subtaskAddTrigger
         self.nestingDepth = nestingDepth
+        self.dateContext = dateContext
         self.parentBreadcrumbTitle = parentBreadcrumbTitle
         self.subtaskProgress = subtaskProgress
         self.isSubtasksCollapsed = isSubtasksCollapsed
@@ -270,8 +273,7 @@ struct TaskRowView: View {
         let parentColor = parentList.map { Color(hex: $0.colorHex) }
         let displayTags = item.displayTags
         let hasNotes = item.notesBody.contains(where: { !$0.isWhitespace })
-        let now = Date()
-        let calendar = Calendar.current
+        let resolvedDateContext = dateContext ?? TaskDateFormatter.DateContext()
         let effectiveIndent = CGFloat(min(2, max(0, nestingDepth))) * 24
         return HStack(spacing: 10) {
             if nestingDepth > 0 {
@@ -437,7 +439,7 @@ struct TaskRowView: View {
                 }
             }
 
-            if let deadlineBadge = TaskDateFormatter.deadlineBadgeText(for: item.deadlineDate, isCompleted: item.isCompleted, now: now, calendar: calendar) {
+            if let deadlineBadge = TaskDateFormatter.deadlineBadgeText(for: item.deadlineDate, isCompleted: item.isCompleted, context: resolvedDateContext) {
                 HStack(spacing: 3) {
                     Image(systemName: "flag.fill")
                         .font(.system(size: 8.5))
@@ -452,7 +454,7 @@ struct TaskRowView: View {
                 )
             }
 
-            if let badge = TaskDateFormatter.badgeText(for: item, now: now, calendar: calendar) {
+            if let badge = TaskDateFormatter.badgeText(for: item, context: resolvedDateContext) {
                 Text(badge.text)
                     .font(.system(size: 11.5, weight: badge.isOverdue ? .medium : .regular).monospacedDigit())
                     .foregroundStyle(badgeColor(isOverdue: badge.isOverdue, isEvening: badge.isEvening))

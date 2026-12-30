@@ -1255,4 +1255,73 @@ struct LogbookArchiveImportTests {
         #expect(state2.reminders.count == 2)
         #expect(state2.reminders.contains { AppConfigCodec.isConfigReminder($0) } == false)
     }
+
+    @Test func performanceCachesPreParsedListReminderLookupAndFastPathNotes() async {
+        // 1. ReminderList pre-parsed fields stay accurate across title mutations.
+        var list = ReminderList(id: "l1", title: "工作/项目A")
+        #expect(list.isProjectList)
+        #expect(list.hasArea)
+        #expect(!list.isArchived)
+        #expect(!list.isSomeday)
+        #expect(list.areaName == "工作")
+        #expect(list.displayTitle == "项目A")
+        list.title = "已归档/项目/旧项目"
+        #expect(list.isArchived)
+        #expect(list.isStandaloneProject)
+        #expect(!list.hasArea)
+        #expect(list.displayTitle == "旧项目")
+        list.title = "某天/生活/旅行"
+        #expect(list.isSomeday)
+        #expect(!list.isArchived)
+        #expect(list.areaName == "生活")
+        #expect(list.displayTitle == "旅行")
+
+        // 2. NotesCodec fast path trims blank edge lines and keeps inner indentation.
+        let plain = NotesCodec.parse("\n  \n  缩进第一行\n\n第二行\n  \n")
+        #expect(plain.body == "  缩进第一行\n\n第二行")
+        #expect(plain.checklist.isEmpty)
+        #expect(plain.tags.isEmpty)
+        #expect(plain.parentReminderID == nil)
+
+        // 3. O(1) reminder(for:) cache + single-pass sidebar counts + silent refresh skipping.
+        let store = MockRemindersStore()
+        store.lists = [
+            ReminderList(id: "inbox", title: "收件箱", isDefault: true),
+            ReminderList(id: "work", title: "工作"),
+        ]
+        let now = Date()
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now)!
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now)!
+        store.reminders = [
+            ReminderItem(id: "r-in", listID: "inbox", title: "Inbox Item"),
+            ReminderItem(id: "r-ov", listID: "work", title: "Overdue Item", dueDate: yesterday),
+            ReminderItem(id: "r-td", listID: "work", title: "Today Item", dueDate: now),
+            ReminderItem(id: "r-up", listID: "work", title: "Upcoming Item", dueDate: tomorrow),
+        ]
+        let state = AppState(store: store)
+        await state.bootstrap()
+
+        #expect(state.reminder(for: "r-in")?.title == "Inbox Item")
+        #expect(state.sidebarBadgeCount(for: .inbox) == 1)
+        #expect(state.overdueCountForToday() == 1)
+        #expect(state.sidebarBadgeCount(for: .today) == 2)
+        #expect(state.sidebarBadgeCount(for: .upcoming) == 1)
+        #expect(state.sidebarBadgeCount(for: .anytime) == 2)
+
+        // Custom non-today `now` bypasses today's snapshot accurately.
+        let farFuture = Calendar.current.date(byAdding: .day, value: 30, to: now)!
+        #expect(state.overdueCountForToday(now: farFuture) == 3)
+        #expect(state.sidebarBadgeCount(for: .upcoming, now: farFuture) == 0)
+
+        // Silent refresh with unchanged store preserves state and avoids flipping isLoading.
+        await state.refresh(showLoading: false, includeCalendarIfFresh: false)
+        #expect(state.reminder(for: "r-ov")?.title == "Overdue Item")
+        #expect(!state.isLoading)
+
+        // External mutation is still picked up immediately by silent refresh.
+        store.reminders.append(ReminderItem(id: "r-ext", listID: "inbox", title: "External"))
+        await state.refresh(showLoading: false, includeCalendarIfFresh: false)
+        #expect(state.reminder(for: "r-ext")?.title == "External")
+        #expect(state.sidebarBadgeCount(for: .inbox) == 2)
+    }
 }

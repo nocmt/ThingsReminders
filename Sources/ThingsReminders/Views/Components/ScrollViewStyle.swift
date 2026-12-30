@@ -94,6 +94,8 @@ final class SlimOverlayScroller: NSScroller {
 
 private final class ScrollViewStyleAnchorView: NSView {
     var style: AppScrollBarStyle = .slimOverlay
+    private weak var configuredScrollView: NSScrollView?
+    private var appliedStyle: AppScrollBarStyle?
     nonisolated(unsafe) private var styleObserver: NSObjectProtocol?
     private var didScheduleDeferredApply = false
 
@@ -105,6 +107,8 @@ private final class ScrollViewStyleAnchorView: NSView {
 
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
+        configuredScrollView = nil
+        appliedStyle = nil
         installObserverIfNeeded()
         applyStyleIfNeeded()
         scheduleDeferredApply()
@@ -112,6 +116,8 @@ private final class ScrollViewStyleAnchorView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        configuredScrollView = nil
+        appliedStyle = nil
         installObserverIfNeeded()
         applyStyleIfNeeded()
         scheduleDeferredApply()
@@ -130,7 +136,10 @@ private final class ScrollViewStyleAnchorView: NSView {
             queue: .main
         ) { [weak self] _ in
             DispatchQueue.main.async { [weak self] in
-                self?.applyStyleIfNeeded()
+                guard let self else { return }
+                self.configuredScrollView = nil
+                self.appliedStyle = nil
+                self.applyStyleIfNeeded()
             }
         }
     }
@@ -147,6 +156,12 @@ private final class ScrollViewStyleAnchorView: NSView {
 
     func applyStyleIfNeeded(allowTile: Bool = true) {
         guard let scrollView = enclosingScrollView else { return }
+        if configuredScrollView === scrollView
+            && appliedStyle == style
+            && scrollView.scrollerStyle == .overlay
+            && scrollView.autohidesScrollers {
+            return
+        }
         var needsTile = false
 
         if scrollView.scrollerStyle != .overlay {
@@ -207,6 +222,9 @@ private final class ScrollViewStyleAnchorView: NSView {
                 needsTile = true
             }
         }
+
+        configuredScrollView = scrollView
+        appliedStyle = style
 
         if needsTile {
             if allowTile {
