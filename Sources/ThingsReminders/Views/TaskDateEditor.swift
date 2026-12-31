@@ -2,6 +2,13 @@ import SwiftUI
 import ThingsRemindersCore
 
 struct TaskDateEditor: View {
+    private enum RangeField: Hashable {
+        case startDate
+        case startTime
+        case endDate
+        case endTime
+    }
+
     enum Mode: String, CaseIterable, Identifiable {
         case date
         case range
@@ -31,6 +38,7 @@ struct TaskDateEditor: View {
     @State private var rangeEndTime: Date
     @State private var rangeAllDay: Bool
     @State private var hoveringRow = ""
+    @State private var activeRangeField: RangeField?
 
     private let calendar = Calendar.current
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 7)
@@ -46,6 +54,13 @@ struct TaskDateEditor: View {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy/MM/dd"
         return formatter
     }()
 
@@ -128,6 +143,7 @@ struct TaskDateEditor: View {
             ForEach(Mode.allCases) { option in
                 Button {
                     mode = option
+                    activeRangeField = nil
                 } label: {
                     Text(option.title)
                         .font(.system(size: 14, weight: mode == option ? .semibold : .medium))
@@ -283,8 +299,10 @@ struct TaskDateEditor: View {
     private var rangeContent: some View {
         VStack(spacing: 12) {
             VStack(spacing: 11) {
-                rangeRow(title: "开始", date: startDateBinding, time: startTimeBinding, showsTime: !rangeAllDay)
-                rangeRow(title: "结束", date: $rangeEndDate, time: endTimeBinding, showsTime: !rangeAllDay)
+                rangeRow(title: "开始", dateField: .startDate, timeField: .startTime,
+                         date: startDateBinding, time: startTimeBinding, showsTime: !rangeAllDay)
+                rangeRow(title: "结束", dateField: .endDate, timeField: .endTime,
+                         date: $rangeEndDate, time: endTimeBinding, showsTime: !rangeAllDay)
             }
             .padding(12)
             .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -312,54 +330,85 @@ struct TaskDateEditor: View {
             .foregroundStyle(rangeSchedule == nil ? ThingsTheme.overdueRed : Color.secondary)
             .padding(.horizontal, 4)
         }
-    }
-
-    private func rangeRow(title: String, date: Binding<Date>, time: Binding<Date>, showsTime: Bool) -> some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .font(.system(size: 14, weight: .medium))
-                .frame(width: 34, alignment: .leading)
-            rangeDateField(title, selection: date)
-            if showsTime {
-                rangeTimeField(title, selection: time)
+        .onChange(of: rangeAllDay) { _, allDay in
+            if allDay && (activeRangeField == .startTime || activeRangeField == .endTime) {
+                activeRangeField = nil
             }
         }
     }
 
-    private func rangeDateField(_ title: String, selection: Binding<Date>) -> some View {
-        DatePicker("", selection: selection, displayedComponents: .date)
-            .datePickerStyle(.field)
-            .labelsHidden()
-            .textFieldStyle(.plain)
-            .font(.system(size: 14, weight: .medium).monospacedDigit())
-            .frame(maxWidth: .infinity, alignment: .center)
-            .mask(Rectangle().padding(.bottom, 2))
-            .padding(.horizontal, 10)
-            .frame(height: 34)
-            .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.secondary.opacity(0.18), lineWidth: 1)
+    private func rangeRow(title: String, dateField: RangeField, timeField: RangeField,
+                          date: Binding<Date>, time: Binding<Date>, showsTime: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 34, alignment: .leading)
+            rangeDateField(title, selection: date, field: dateField)
+            if showsTime {
+                rangeTimeField(title, selection: time, field: timeField)
             }
-            .accessibilityLabel("\(title)日期")
+        }
     }
 
-    private func rangeTimeField(_ title: String, selection: Binding<Date>) -> some View {
-        DatePicker("", selection: selection, displayedComponents: .hourAndMinute)
-            .datePickerStyle(.field)
-            .labelsHidden()
-            .textFieldStyle(.plain)
-            .font(.system(size: 14, weight: .medium).monospacedDigit())
-            .frame(width: 96, alignment: .center)
-            .mask(Rectangle().padding(.bottom, 2))
-            .padding(.horizontal, 8)
-            .frame(height: 34)
-            .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.secondary.opacity(0.18), lineWidth: 1)
+    private func rangeDateField(_ title: String, selection: Binding<Date>, field: RangeField) -> some View {
+        Button {
+            activeRangeField = field
+        } label: {
+            Text(Self.dateFormatter.string(from: selection.wrappedValue))
+                .font(.system(size: 14, weight: .medium).monospacedDigit())
+                .frame(maxWidth: .infinity, alignment: .center)
+                .frame(height: 34)
+                .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(activeRangeField == field ? ThingsTheme.accentBlue.opacity(0.72) : Color.secondary.opacity(0.18),
+                                      lineWidth: 1)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title)日期")
+        .popover(isPresented: fieldBinding(field), arrowEdge: .bottom) {
+            RangeDatePickerPopover(title: "\(title)日期", selection: selection) {
+                activeRangeField = nil
             }
-            .accessibilityLabel("\(title)时间")
+        }
+    }
+
+    private func rangeTimeField(_ title: String, selection: Binding<Date>, field: RangeField) -> some View {
+        Button {
+            activeRangeField = field
+        } label: {
+            Text(Self.timeFormatter.string(from: selection.wrappedValue))
+                .font(.system(size: 14, weight: .medium).monospacedDigit())
+                .frame(width: 96, alignment: .center)
+                .frame(height: 34)
+                .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(activeRangeField == field ? ThingsTheme.accentBlue.opacity(0.72) : Color.secondary.opacity(0.18),
+                                      lineWidth: 1)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title)时间")
+        .popover(isPresented: fieldBinding(field), arrowEdge: .bottom) {
+            RangeTimePickerPopover(title: "\(title)时间", selection: selection) {
+                activeRangeField = nil
+            }
+        }
+    }
+
+    private func fieldBinding(_ field: RangeField) -> Binding<Bool> {
+        Binding(
+            get: { activeRangeField == field },
+            set: { presented in
+                if !presented && activeRangeField == field {
+                    activeRangeField = nil
+                }
+            }
+        )
     }
 
     private var footer: some View {
@@ -497,5 +546,197 @@ struct TaskDateEditor: View {
         components.hour = timeComponents.hour
         components.minute = timeComponents.minute
         return calendar.date(from: components)
+    }
+}
+
+private struct RangeDatePickerPopover: View {
+    let title: String
+    @Binding var selection: Date
+    let onDismiss: () -> Void
+
+    @State private var displayedMonth: Date
+    private let calendar = Calendar.current
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 7)
+
+    private static let monthFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy年M月"
+        return formatter
+    }()
+
+    init(title: String, selection: Binding<Date>, onDismiss: @escaping () -> Void) {
+        self.title = title
+        self._selection = selection
+        self.onDismiss = onDismiss
+        _displayedMonth = State(initialValue: CalendarGridHelper.startOfMonth(for: selection.wrappedValue))
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text(title).font(.system(size: 14, weight: .semibold))
+                Spacer()
+                Button("今天") {
+                    let today = Calendar.current.startOfDay(for: Date())
+                    selection = today
+                    onDismiss()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(ThingsTheme.accentBlue)
+            }
+
+            HStack(spacing: 6) {
+                Text(Self.monthFormatter.string(from: displayedMonth))
+                    .font(.system(size: 16, weight: .semibold))
+                Spacer()
+                monthButton("上个月", icon: "chevron.left", delta: -1)
+                monthButton("下个月", icon: "chevron.right", delta: 1)
+            }
+
+            HStack(spacing: 3) {
+                ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { weekday in
+                    Text(weekday)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+
+            LazyVGrid(columns: columns, spacing: 4) {
+                ForEach(CalendarGridHelper.monthGridDays(for: displayedMonth, calendar: calendar), id: \.self) { day in
+                    dayButton(day)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 292)
+        .background(ThingsTheme.cardBackground)
+    }
+
+    private func monthButton(_ help: String, icon: String, delta: Int) -> some View {
+        Button {
+            if let month = calendar.date(byAdding: .month, value: delta, to: displayedMonth) {
+                displayedMonth = CalendarGridHelper.startOfMonth(for: month, calendar: calendar)
+            }
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 12.5, weight: .semibold))
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    private func dayButton(_ day: Date) -> some View {
+        let isSelected = calendar.isDate(day, inSameDayAs: selection)
+        let isToday = calendar.isDateInToday(day)
+        let inMonth = calendar.component(.month, from: day) == calendar.component(.month, from: displayedMonth)
+            && calendar.component(.year, from: day) == calendar.component(.year, from: displayedMonth)
+        let dayNumber = calendar.component(.day, from: day)
+
+        return Button {
+            selection = calendar.startOfDay(for: day)
+            onDismiss()
+        } label: {
+            Text(String(dayNumber))
+                .font(.system(size: 14, weight: isSelected ? .semibold : .regular).monospacedDigit())
+                .foregroundStyle(isSelected ? Color.white : (inMonth ? Color.primary : Color.secondary.opacity(0.42)))
+                .frame(width: 34, height: 34)
+                .background(isSelected ? ThingsTheme.accentBlue : Color.clear, in: Circle())
+                .overlay {
+                    Circle()
+                        .strokeBorder(isToday && !isSelected ? ThingsTheme.accentBlue.opacity(0.72) : Color.clear,
+                                      lineWidth: 1.4)
+                        .padding(2)
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(calendar.component(.month, from: day))月\(dayNumber)日")
+    }
+}
+
+private struct RangeTimePickerPopover: View {
+    let title: String
+    @Binding var selection: Date
+    let onDismiss: () -> Void
+
+    private let calendar = Calendar.current
+
+    private var hour: Int { calendar.component(.hour, from: selection) }
+    private var minute: Int { calendar.component(.minute, from: selection) }
+
+    var body: some View {
+        VStack(spacing: 13) {
+            Text(title).font(.system(size: 14, weight: .semibold))
+
+            HStack(alignment: .bottom, spacing: 8) {
+                unitMenu("小时", selected: hour, values: 0..<24) { value in
+                    update(hour: value)
+                }
+                Text(":").font(.system(size: 18, weight: .semibold)).padding(.bottom, 7)
+                unitMenu("分钟", selected: minute, values: 0..<60) { value in
+                    update(minute: value)
+                }
+            }
+
+            Button("完成") { onDismiss() }
+                .buttonStyle(.borderedProminent)
+                .tint(ThingsTheme.accentBlue)
+                .keyboardShortcut(.defaultAction)
+        }
+        .padding(14)
+        .frame(width: 226)
+        .background(ThingsTheme.cardBackground)
+    }
+
+    private func unitMenu(_ label: String, selected: Int, values: Range<Int>,
+                          onSelect: @escaping (Int) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.system(size: 12)).foregroundStyle(.secondary)
+            Menu {
+                ForEach(values, id: \.self) { value in
+                    Button(selected == value ? "✓ " + String(format: "%02d", value) : String(format: "%02d", value)) {
+                        onSelect(value)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(String(format: "%02d", selected))
+                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .frame(width: 88, height: 34)
+                .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.secondary.opacity(0.18), lineWidth: 1)
+                }
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .accessibilityLabel(label)
+            .accessibilityValue(String(format: "%02d", selected))
+        }
+    }
+
+    private func update(hour newHour: Int? = nil, minute newMinute: Int? = nil) {
+        var components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: selection)
+        if let newHour { components.hour = newHour }
+        if let newMinute { components.minute = newMinute }
+        if let updated = calendar.date(from: components) {
+            selection = updated
+        }
     }
 }
