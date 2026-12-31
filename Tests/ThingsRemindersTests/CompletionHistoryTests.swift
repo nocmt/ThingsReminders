@@ -58,14 +58,46 @@ struct CompletionHistoryTests {
         let state = AppState(store: store)
         await state.bootstrap()
         #expect(state.allKnownTags.count == 1)
-        #expect(Array(state.allSidebarDestinations().suffix(2)) == [.smart(.logbook), .smart(.trash)])
+        #expect(Array(state.allSidebarDestinations().suffix(3)) == [.smart(.logbook), .smart(.abandoned), .smart(.trash)])
         state.selectedDestination = .smart(.logbook)
+        state.navigateSidebar(delta: 1)
+        #expect(state.selectedDestination == .smart(.abandoned))
         state.navigateSidebar(delta: 1)
         #expect(state.selectedDestination == .smart(.trash))
         state.browseTag("Review")
         #expect(Set(state.visibleOrderedItemIDs()) == ["1", "2"])
-        for (title, id) in [("日志簿", "logbook"), ("已完成", "logbook"), ("回收站", "trash"), ("垃圾桶", "trash")] {
+        for (title, id) in [("日志簿", "logbook"), ("已完成", "logbook"), ("已放弃", "abandoned"),
+                            ("放弃", "abandoned"), ("回收站", "trash"), ("垃圾桶", "trash")] {
             #expect(state.quickFindResults(query: title).contains { $0.id == "dest:smart:" + id })
         }
+    }
+
+    @Test func completedAndAbandonedHaveSeparateListsAndCounts() async throws {
+        let now = Date()
+        let store = MockRemindersStore()
+        store.lists = [ReminderList(id: "list", title: "工作")]
+        var abandoned = ReminderItem(id: "abandoned", listID: "list", title: "放弃的方案",
+                                     isCompleted: true, completionDate: now)
+        abandoned.setCanceled(true)
+        store.reminders = [
+            ReminderItem(id: "completed", listID: "list", title: "完成的方案",
+                         isCompleted: true, completionDate: now),
+            abandoned,
+            ReminderItem(id: "open", listID: "list", title: "进行中")
+        ]
+        let state = AppState(store: store)
+        await state.bootstrap()
+
+        #expect(state.totalCompletedCount == 1)
+        #expect(state.abandonedReminders().map(\.id) == ["abandoned"])
+        #expect(state.sidebarBadgeCount(for: .abandoned) == 1)
+        #expect(state.logbookPage().sections.flatMap(\.items).map(\.id) == ["completed"])
+        state.selectedDestination = .smart(.abandoned)
+        #expect(state.visibleOrderedItemIDs() == ["abandoned"])
+        state.selectSingle(id: "abandoned")
+        await state.cancelSelected()
+        #expect(state.abandonedReminders().isEmpty)
+        #expect(state.reminder(for: "abandoned")?.isCompleted == false)
+        #expect(state.reminder(for: "abandoned")?.isCanceled == false)
     }
 }

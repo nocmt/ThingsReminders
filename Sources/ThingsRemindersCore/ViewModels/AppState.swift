@@ -399,6 +399,7 @@ public final class AppState {
     @ObservationIgnored private var cachedReminderByID: [String: ReminderItem]?
     @ObservationIgnored private var cachedAllKnownTags: [String]?
     @ObservationIgnored private var cachedSortedCompletedReminders: [ReminderItem]?
+    @ObservationIgnored private var cachedSortedAbandonedReminders: [ReminderItem]?
     @ObservationIgnored private var cachedLogbookTags: [String]?
     @ObservationIgnored private var cachedProgressByListID: [String: (completed: Int, total: Int)]?
     @ObservationIgnored private var cachedOpenReminders: [ReminderItem]?
@@ -433,6 +434,7 @@ public final class AppState {
         cachedReminderByID = nil
         cachedAllKnownTags = nil
         cachedSortedCompletedReminders = nil
+        cachedSortedAbandonedReminders = nil
         cachedLogbookTags = nil
         cachedProgressByListID = nil
         cachedOpenReminders = nil
@@ -2291,7 +2293,7 @@ public final class AppState {
             }
             return moved > 0
 
-        case .tagged, .trash, .week, .calendar, .matrix:
+        case .tagged, .trash, .week, .calendar, .matrix, .abandoned:
             return false
         }
     }
@@ -2583,7 +2585,7 @@ public final class AppState {
     public func requestTaskEntry() async {
         switch selectedDestination {
         case .smart(.trash): return
-        case .smart(.calendar), .smart(.matrix), .smart(.logbook):
+        case .smart(.calendar), .smart(.matrix), .smart(.logbook), .smart(.abandoned):
             await createNewTaskInCurrentContext()
         default:
             if expandedReminderID != nil { saveAndCloseExpandedCard() }
@@ -2823,10 +2825,26 @@ public final class AppState {
             return cache
         }
         let sorted = currentReminders
-            .filter(\.isCompleted)
+            .filter { $0.isCompleted && !$0.isCanceled }
             .sorted { ($0.completionDate ?? .distantPast) > ($1.completionDate ?? .distantPast) }
         cachedSortedCompletedReminders = sorted
         return sorted
+    }
+
+    private var sortedAbandonedReminders: [ReminderItem] {
+        let currentReminders = reminders
+        if let cache = cachedSortedAbandonedReminders {
+            return cache
+        }
+        let sorted = currentReminders
+            .filter { $0.isCompleted && $0.isCanceled }
+            .sorted { ($0.completionDate ?? .distantPast) > ($1.completionDate ?? .distantPast) }
+        cachedSortedAbandonedReminders = sorted
+        return sorted
+    }
+
+    public func abandonedReminders() -> [ReminderItem] {
+        sortedAbandonedReminders
     }
 
     public var totalCompletedCount: Int {
@@ -2980,6 +2998,8 @@ public final class AppState {
         case .trash: return bridge.trashEntries.count
         case .tagged, .week, .calendar, .matrix, .logbook:
             return 0
+        case .abandoned:
+            return sortedAbandonedReminders.count
         case .inbox, .today, .upcoming, .anytime, .someday:
             guard let snapshot = sidebarCountsForCurrentDay(now: now, calendar: calendar) else {
                 return 0
@@ -2990,7 +3010,7 @@ public final class AppState {
             case .upcoming: return snapshot.upcoming
             case .anytime: return snapshot.anytime
             case .someday: return snapshot.someday
-            case .tagged, .trash, .week, .calendar, .matrix, .logbook: return 0
+            case .tagged, .trash, .week, .calendar, .matrix, .logbook, .abandoned: return 0
             }
         }
     }
@@ -3051,6 +3071,8 @@ public final class AppState {
         case .smart(.trash): return []
         case .smart(.logbook):
             return Array(sortedCompletedReminders.prefix(max(1, logbookDisplayLimit)))
+        case .smart(.abandoned):
+            return sortedAbandonedReminders
         case .area(let areaName):
             return visibleGroups(in: areaName).flatMap { projectTasks(for: $0.id, includeCompleted: showCompletedInUserList) }
                 + areaDirectTasks(for: areaName, includeCompleted: showCompletedInUserList)
@@ -3160,6 +3182,8 @@ public final class AppState {
         case .smart(.tagged): return tagBrowserItems.filter(matchesTagFilter).map(\.id)
         case .smart(.trash), .smart(.logbook):
             return []
+        case .smart(.abandoned):
+            return sortedAbandonedReminders.filter(matchesTagFilter).map(\.id)
         }
     }
 
@@ -3234,7 +3258,9 @@ public final class AppState {
         // 1. Smart lists & User lists
         let destinations = SmartList.navigationItems + (trimmed == "某天" ? [.someday] : [])
         for smart in destinations {
-            let legacyMatch = (smart == .logbook && trimmed == "日志簿") || (smart == .trash && trimmed == "回收站")
+            let legacyMatch = (smart == .logbook && trimmed == "日志簿")
+                || (smart == .abandoned && (trimmed == "放弃" || trimmed == "取消"))
+                || (smart == .trash && trimmed == "回收站")
             if trimmed.isEmpty || smart.title.lowercased().contains(trimmed) || legacyMatch {
                 matches.append(
                     .destination(
@@ -3403,6 +3429,9 @@ public final class AppState {
     }
 
     private func destinationForReminder(_ item: ReminderItem, now: Date = Date(), calendar: Calendar = .current) -> SidebarDestination {
+        if item.isCompleted && item.isCanceled {
+            return .smart(.abandoned)
+        }
         if item.isCompleted {
             return .smart(.logbook)
         }
@@ -3426,7 +3455,8 @@ public final class AppState {
     public var activeSelectedIDs: [String] {
         let ordered = visibleOrderedItemIDs()
         let inView = ordered.filter { selectedReminderIDs.contains($0) }
-        if selectedDestination == .smart(.matrix) || selectedDestination == .smart(.logbook) || selectedDestination == .smart(.tagged) {
+        if selectedDestination == .smart(.matrix) || selectedDestination == .smart(.logbook)
+            || selectedDestination == .smart(.abandoned) || selectedDestination == .smart(.tagged) {
             return inView
         }
         if !inView.isEmpty {
@@ -3594,7 +3624,7 @@ public final class AppState {
 
     public func allSidebarDestinations() -> [SidebarDestination] {
         var result: [SidebarDestination] = SmartList.navigationItems
-            .filter { $0 != .logbook && $0 != .trash }
+            .filter { $0 != .logbook && $0 != .abandoned && $0 != .trash }
             .map { .smart($0) }
         for proj in standaloneProjects {
             result.append(.project(proj.id))
@@ -3608,7 +3638,7 @@ public final class AppState {
                 }
             }
         }
-        result.append(contentsOf: [.smart(.logbook), .smart(.trash)])
+        result.append(contentsOf: [.smart(.logbook), .smart(.abandoned), .smart(.trash)])
         return result
     }
 
@@ -5203,7 +5233,7 @@ public final class AppState {
         case .smart(.calendar):
             await rescheduleTasks(ids: targets, toDay: calendarSelectedDate, calendar: calendar)
 
-        case .smart(.tagged), .smart(.trash), .smart(.week), .smart(.matrix), .smart(.logbook):
+        case .smart(.tagged), .smart(.trash), .smart(.week), .smart(.matrix), .smart(.logbook), .smart(.abandoned):
             return
         }
         copiedReminderIDs = []
@@ -5233,7 +5263,7 @@ public final class AppState {
             tags = ["anytime"]
         case .smart(.someday):
             tags = ["someday"]
-        case .smart(.trash): return
+        case .smart(.trash), .smart(.abandoned): return
         case .smart(.logbook):
             selectedDestination = .smart(.today)
             dueDate = calendar.startOfDay(for: now)
@@ -5420,7 +5450,7 @@ public final class AppState {
             tags = ["anytime"]
         case .smart(.someday):
             tags = ["someday"]
-        case .smart(.trash): return
+        case .smart(.trash), .smart(.abandoned): return
         case .smart(.logbook):
             selectedDestination = .smart(.today)
             dueDate = cal.startOfDay(for: now)

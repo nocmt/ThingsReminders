@@ -12,6 +12,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
     case calendar
     case matrix
     case logbook
+    case abandoned
 
     public var id: String { rawValue }
 
@@ -31,6 +32,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
         case .trash: return "垃圾桶"
         case .someday: return "某天"
         case .logbook: return "已完成"
+        case .abandoned: return "已放弃"
         }
     }
 
@@ -47,6 +49,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
         case .trash: return "trash"
         case .someday: return "archivebox.fill"
         case .logbook: return "checkmark.square"
+        case .abandoned: return "xmark.square"
         }
     }
 
@@ -63,6 +66,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
         case .trash: return "#888C96"
         case .someday: return "#B59E6B"
         case .logbook: return "#34A853"
+        case .abandoned: return "#8E8E93"
         }
     }
 
@@ -79,6 +83,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
         case .trash: return "垃圾桶为空"
         case .someday: return "暂无标记为“某天”的事项"
         case .logbook: return "还没有已完成的事项"
+        case .abandoned: return "没有已放弃的事项"
         }
     }
 }

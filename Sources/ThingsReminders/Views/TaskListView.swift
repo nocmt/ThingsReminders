@@ -23,6 +23,7 @@ struct TaskListView: View {
         case area(String, [ReminderItem])
         case project(String, [ReminderItem])
         case logbook(LogbookPage)
+        case abandoned([ReminderItem])
         case calendar
         case matrix([MatrixSection])
 
@@ -36,7 +37,8 @@ struct TaskListView: View {
                 }
             }
             switch self {
-            case .tagged(let items), .inbox(let items), .someday(let items), .area(_, let items), .project(_, let items):
+            case .tagged(let items), .inbox(let items), .someday(let items), .area(_, let items), .project(_, let items),
+                 .abandoned(let items):
                 collect(items)
             case .today(let daytime, let evening):
                 collect(daytime)
@@ -79,6 +81,8 @@ struct TaskListView: View {
             return .project(listID, state.projectTasks(for: listID, includeCompleted: state.showCompletedInUserList))
         case .smart(.logbook):
             return .logbook(state.logbookPage(limit: state.logbookDisplayLimit, applySelectedTagFilter: true, now: now, calendar: calendar))
+        case .smart(.abandoned):
+            return .abandoned(state.abandonedReminders())
         case .smart(.matrix):
             return .matrix(state.matrixSections(applyFilter: false))
         case .smart(.calendar):
@@ -107,7 +111,7 @@ struct TaskListView: View {
             VStack(spacing: 0) {
                 headerWithSelectionPopovers(selectedIDs: rowContext.activeSelectedIDs)
 
-                if ![SidebarDestination.smart(.calendar), .smart(.matrix), .smart(.logbook), .smart(.trash)].contains(state.selectedDestination) {
+                if ![SidebarDestination.smart(.calendar), .smart(.matrix), .smart(.logbook), .smart(.abandoned), .smart(.trash)].contains(state.selectedDestination) {
                     InlineTaskEntry(state: state)
                         .padding(.horizontal, 19)
                         .padding(.bottom, 10)
@@ -154,6 +158,20 @@ struct TaskListView: View {
                             if let logbookPage {
                                 logbookContentView(page: logbookPage, context: rowContext)
                             }
+                        }
+                        .padding(.horizontal, 15)
+                        .padding(.top, 8)
+                        .padding(.bottom, 32)
+                        .frame(maxWidth: 880, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .frame(minHeight: 360, alignment: .top)
+                        .appScrollBarStyle(.slimOverlay)
+                    }
+                    .taskMenus(state: state)
+                } else if state.selectedDestination == .smart(.abandoned) {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            abandonedContentView(context: rowContext)
                         }
                         .padding(.horizontal, 15)
                         .padding(.top, 8)
@@ -535,7 +553,7 @@ struct TaskListView: View {
                 HStack(spacing: 6) {
                     Image(systemName: state.showsRecentHistory ? "chevron.down" : "chevron.right")
                         .font(.system(size: 10)).foregroundStyle(.secondary)
-                    Text(history.contains(where: \.isCanceled) ? "已完成与已放弃" : "已完成").fontWeight(.semibold)
+                    Text("已完成").fontWeight(.semibold)
                     Text("\(history.count)").foregroundStyle(.secondary)
                 }.font(.system(size: 14)).padding(.top, 13).padding(.bottom, 5)
             }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
@@ -620,7 +638,7 @@ struct TaskListView: View {
                                   color: Color(hex: kind.accentColorHex), context: context)
             }
 
-        case .trash, .calendar, .matrix:
+        case .trash, .abandoned, .calendar, .matrix:
             EmptyView()
 
         case .anytime(let rawSections):
@@ -640,6 +658,31 @@ struct TaskListView: View {
 
         case .project(_, let rawTasks):
             projectContentView(rawTasks: rawTasks, context: context)
+        }
+    }
+
+    @ViewBuilder
+    private func abandonedContentView(context: TaskRowContext) -> some View {
+        let items = state.abandonedReminders().filter(state.matchesTagFilter)
+        if items.isEmpty {
+            emptyState(
+                icon: SmartList.abandoned.systemImage,
+                message: SmartList.abandoned.emptyMessage,
+                color: Color(hex: SmartList.abandoned.accentColorHex)
+            )
+        } else {
+            ForEach(state.displayEntries(for: items, includeCompletedChildren: false, allowNesting: false)) { entry in
+                HStack(spacing: 8) {
+                    taskEntryRow(entry, showListName: true, context: context)
+                    Button("重新开始") {
+                        state.selectSingle(id: entry.item.id)
+                        Task { await state.cancelSelected() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("重新开始这条任务")
+                }
+            }
         }
     }
 
@@ -1449,7 +1492,7 @@ struct TaskListView: View {
             Text(message)
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
-            if state.selectedDestination != .smart(.logbook) {
+            if state.selectedDestination != .smart(.logbook) && state.selectedDestination != .smart(.abandoned) {
                 Button("新建待办事项") {
                     Task { await state.requestTaskEntry() }
                 }
