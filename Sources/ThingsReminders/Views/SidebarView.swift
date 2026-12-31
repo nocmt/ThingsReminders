@@ -194,6 +194,18 @@ struct SidebarView: View {
 
         }
         .background(ThingsTheme.canvasBackground)
+        .onChange(of: state.selectedDestination) { _, destination in
+            switch destination {
+            case .area(let name):
+                state.expandOnlyArea(name)
+            case .project(let id):
+                if let areaName = state.projectList(for: id)?.areaName {
+                    state.expandOnlyArea(areaName)
+                }
+            case .smart:
+                break
+            }
+        }
         .onHover { _ in
             if NSEvent.pressedMouseButtons == 0 && (
                 state.bridge.activeDragKind != nil
@@ -548,6 +560,7 @@ struct SidebarView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             state.selectedDestination = .area(area.name)
+            state.expandOnlyArea(area.name)
         }
         .onDrag {
             state.bridge.activeDragKind = .project

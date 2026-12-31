@@ -199,3 +199,18 @@ struct ListWorkspaceTests {
         #expect(store.lists.count == 3)
     }
 }
+
+@MainActor @Test func expandingOneAreaCollapsesOtherMainLists() async {
+    let store = MockRemindersStore()
+    store.lists = [
+        ReminderList(id: "w", title: "工作/抽空去办"),
+        ReminderList(id: "w2", title: "工作/当前在办"),
+        ReminderList(id: "l", title: "生活/购物清单")
+    ]
+    let state = AppState(store: store)
+    await state.bootstrap()
+    state.collapsedAreaIDs = []
+    state.expandOnlyArea("工作")
+    #expect(!state.collapsedAreaIDs.contains { $0.caseInsensitiveCompare("工作") == .orderedSame })
+    #expect(state.collapsedAreaIDs.contains { $0.caseInsensitiveCompare("生活") == .orderedSame })
+}

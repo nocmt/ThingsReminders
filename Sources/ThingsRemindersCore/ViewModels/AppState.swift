@@ -1688,6 +1688,13 @@ public final class AppState {
         }
     }
 
+    public func expandOnlyArea(_ areaName: String) {
+        let otherAreas = areaGroups
+            .map(\.name)
+            .filter { $0.caseInsensitiveCompare(areaName) != .orderedSame }
+        collapsedAreaIDs = Set(otherAreas)
+    }
+
     public func visibleGroups(in name: String) -> [ReminderList] {
         let all = areaGroup(named: name)?.projectLists ?? []
         return isAreaArchived(name) ? all : all.filter { !isProjectArchived($0) && !isProjectSomeday($0) }
