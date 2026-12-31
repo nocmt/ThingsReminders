@@ -1329,6 +1329,7 @@ struct TaskListView: View {
             showListName: showListName && !isUnfiled,
             isSelected: itemIsSelected,
             isExpanded: isExpanded,
+            isNewEntry: state.newEntryID == item.id,
             isDimmed: hasExpandedOther,
             allLists: context.activeCategorizedLists,
             knownTags: context.allKnownTags,

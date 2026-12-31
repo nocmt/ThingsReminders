@@ -245,8 +245,10 @@ public final class AppState {
         }
     }
     public var selectedReminderIDs: Set<String> = []
+    public private(set) var newEntryID: String?
     public var expandedReminderID: String? {
         didSet {
+            if newEntryID != expandedReminderID { newEntryID = nil }
             if oldValue != nil && oldValue != expandedReminderID && hasPendingRefresh {
                 hasPendingRefresh = false
                 scheduleDebouncedRefresh()
@@ -1260,11 +1262,12 @@ public final class AppState {
             return nil
         }
 
-        let draft = ReminderDraft(
+        var draft = ReminderDraft(
             title: cleanTitle,
             listID: parent.listID,
             parentReminderID: parent.stableLinkID
         )
+        draft.recognizeSchedule()
         do {
             let created = try await store.createReminder(draft)
             reminders.append(created)
@@ -2063,6 +2066,7 @@ public final class AppState {
             let created = try await store.createReminder(draft)
             reminders.insert(created, at: 0)
             selectedReminderID = created.id
+            newEntryID = created.id
             expandedReminderID = created.id
             errorMessage = nil
         } catch {
@@ -5013,7 +5017,8 @@ public final class AppState {
             let cleaned = line.replacingOccurrences(of: #"^[-*•]\s*(\[[ xX]\]\s*)?"#, with: "", options: .regularExpression)
             let title = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { continue }
-            let draft = ReminderDraft(title: title, listID: targetListID, tags: tags, dueDate: dueDate)
+            var draft = ReminderDraft(title: title, listID: targetListID, tags: tags, dueDate: dueDate)
+            draft.recognizeSchedule(now: now, calendar: calendar)
             do {
                 let created = try await store.createReminder(draft)
                 reminders.insert(created, at: 0)
@@ -5083,6 +5088,7 @@ public final class AppState {
             let created = try await store.createReminder(draft)
             reminders.insert(created, at: 0)
             selectedReminderID = created.id
+            newEntryID = created.id
             expandedReminderID = created.id
             errorMessage = nil
         } catch {
