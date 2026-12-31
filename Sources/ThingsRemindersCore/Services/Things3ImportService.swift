@@ -625,7 +625,7 @@ public struct Things3Importer {
 
         var report = Things3ImportReport()
         let existingLists = await store.fetchLists()
-        let existingReminders = try await store.fetchAllReminders().filter { !AppConfigCodec.isConfigReminder($0) }
+        let existingReminders = try await store.fetchAllReminders().filter { !AppConfigCodec.isConfigReminder($0) && TrashEntry(record: $0) == nil }
 
         var listByLowerTitle: [String: ReminderList] = [:]
         for list in existingLists {

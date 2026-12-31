@@ -15,6 +15,8 @@ public final class SharedAppBridge {
     public var manualProjectOrderByArea: [String: [String]] = [:]
     public var manualTaskOrderByBucket: [String: [String]] = [:]
     public var cachedLists: [ReminderList] = []
+    public internal(set) var trashEntries: [TrashEntry] = []
+    public internal(set) var pendingTrashIDs: Set<String> = []
     public var cachedReminders: [ReminderItem] = []
     public var hasLoadedSnapshot: Bool = false
 

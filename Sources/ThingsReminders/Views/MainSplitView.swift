@@ -16,7 +16,7 @@ struct MainSplitView: View {
                     let fullPage = state.selectedDestination == .smart(.calendar) || state.selectedDestination == .smart(.matrix)
                     let showLists = state.isSidebarVisible && !fullPage
                     let available = geometry.size.width - 63 - (showLists ? sidebarWidth + 1 : 0)
-                    let showDetails = !fullPage && available >= 652 && state.expandedReminderID == nil
+                    let showDetails = !fullPage && state.selectedDestination != .smart(.trash) && available >= 652 && state.expandedReminderID == nil
                     HStack(spacing: 0) {
                         WorkspaceRail(state: state)
                         Divider().opacity(0.45)

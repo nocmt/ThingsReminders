@@ -84,7 +84,7 @@ struct PermissionView: View {
     private var descriptionText: String {
         switch state.authState {
         case .notDetermined:
-            return "浏览今天、最近7天、计划、随时、某天与日志簿，所有修改实时双向同步到 Apple 提醒事项。"
+            return "浏览今天、最近7天、计划、随时、回收站与日志簿，所有修改实时双向同步到 Apple 提醒事项。"
         case .denied:
             return "请在“系统设置 > 隐私与安全性 > 提醒事项”中允许 ThingsReminders 访问您的提醒事项，然后点击重新检测。"
         case .restricted:

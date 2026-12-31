@@ -112,7 +112,7 @@ private struct AppCommands: Commands {
                 Task { await state.requestTaskEntry() }
             }
             .keyboardShortcut("n", modifiers: .command)
-            .disabled(!canRunGlobalShortcuts)
+            .disabled(!canRunGlobalShortcuts || activeState?.selectedDestination == .smart(.trash))
 
             Button("快速录入…") {
                 if canRunGlobalShortcuts, let state = activeState {
@@ -365,7 +365,7 @@ private struct AppCommands: Commands {
             .keyboardShortcut("r", modifiers: .command)
             .disabled(!canActOnSelection)
 
-            Button("某天") {
+            Button("回收站") {
                 guard canActOnSelection, let state = activeState else { return }
                 Task { await state.scheduleSelectedSomeday() }
             }
@@ -413,9 +413,9 @@ private struct AppCommands: Commands {
             .keyboardShortcut("4", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)
 
-            Button("某天") {
+            Button("回收站") {
                 guard canRunGlobalShortcuts else { return }
-                activeState?.selectedDestination = .smart(.someday)
+                activeState?.selectedDestination = .smart(.trash)
             }
             .keyboardShortcut("5", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)

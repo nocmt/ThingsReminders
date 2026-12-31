@@ -74,7 +74,7 @@ struct ShortcutsHelpSheet: View {
             ShortcutItem(action: "快速查找 / 任意处直接输入", keys: "⌘ F / 键入文字"),
             ShortcutItem(action: "跳转导航", keys: "⇧⌘ O"),
             ShortcutItem(action: "最近7天 / 今天", keys: "⌘ 1 / ⌘ 2"),
-            ShortcutItem(action: "计划至日志簿", keys: "⌘ 3 ~ ⌘ 6"),
+            ShortcutItem(action: "计划 / 随时 / 回收站 / 日志簿", keys: "⌘ 3 ~ ⌘ 6"),
             ShortcutItem(action: "日历视图", keys: "⌘ 7"),
             ShortcutItem(action: "四象限", keys: "⌘ 8"),
             ShortcutItem(action: "日历前一天 / 后一天", keys: "← / →"),

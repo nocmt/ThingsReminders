@@ -148,10 +148,18 @@ public struct UndoSnapshot: Sendable {
     public let previous: ReminderItem?
     /// State after the operation (`nil` when the item was deleted).
     public let after: ReminderItem?
+    let trashEntry: TrashEntry?
 
     public init(previous: ReminderItem?, after: ReminderItem?) {
         self.previous = previous
         self.after = after
+        self.trashEntry = nil
+    }
+
+    init(deletion: TrashEntry) {
+        previous = deletion.item
+        after = nil
+        trashEntry = deletion
     }
 }
 
@@ -587,6 +595,7 @@ public final class AppState {
             guard generation == refreshGeneration else { return }
 
             let partitioned = AppConfigCodec.partition(fetchedReminders)
+            bridge.trashEntries = partitioned.trash
             RemindersAppConfigStore.applyFetchedConfig(partitioned.configReminder, to: bridge)
 
             let listsChanged = (lists != fetchedLists)
@@ -1384,22 +1393,6 @@ public final class AppState {
             }
             if await saveItemResult(child) {
                 snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: child.id) ?? child))
-            }
-        }
-    }
-
-    private func detachDirectChildren(
-        of deletedParentIDs: Set<String>,
-        snapshots: inout [UndoSnapshot]
-    ) async {
-        for parentID in deletedParentIDs {
-            let children = directSubtasks(of: parentID, includeCompleted: true)
-            for var child in children where !deletedParentIDs.contains(child.id) {
-                let previous = child
-                child.parentReminderID = nil
-                if await saveItemResult(child) {
-                    snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: child.id) ?? child))
-                }
             }
         }
     }
@@ -2288,7 +2281,7 @@ public final class AppState {
             }
             return moved > 0
 
-        case .week, .calendar, .matrix:
+        case .trash, .week, .calendar, .matrix:
             return false
         }
     }
@@ -2578,6 +2571,7 @@ public final class AppState {
 
     public func requestTaskEntry() async {
         switch selectedDestination {
+        case .smart(.trash): return
         case .smart(.calendar), .smart(.matrix), .smart(.logbook):
             await createNewTaskInCurrentContext()
         default:
@@ -2972,6 +2966,7 @@ public final class AppState {
 
     public func sidebarBadgeCount(for smartList: SmartList, now: Date = Date(), calendar: Calendar = .current) -> Int {
         switch smartList {
+        case .trash: return bridge.trashEntries.count
         case .week, .calendar, .matrix, .logbook:
             return 0
         case .inbox, .today, .upcoming, .anytime, .someday:
@@ -2984,7 +2979,7 @@ public final class AppState {
             case .upcoming: return snapshot.upcoming
             case .anytime: return snapshot.anytime
             case .someday: return snapshot.someday
-            case .week, .calendar, .matrix, .logbook: return 0
+            case .trash, .week, .calendar, .matrix, .logbook: return 0
             }
         }
     }
@@ -3041,6 +3036,7 @@ public final class AppState {
             return anytimeSections(now: now, calendar: calendar).flatMap(\.items)
         case .smart(.someday):
             return somedayReminders()
+        case .smart(.trash): return []
         case .smart(.logbook):
             return Array(sortedCompletedReminders.prefix(max(1, logbookDisplayLimit)))
         case .area(let areaName):
@@ -3144,7 +3140,7 @@ public final class AppState {
         case .project(let listID):
             let items = projectTasks(for: listID, includeCompleted: showCompletedInUserList).filter(matchesTagFilter)
             return displayEntries(for: items, includeCompletedChildren: showCompletedInUserList).map(\.id)
-        case .smart(.logbook):
+        case .smart(.trash), .smart(.logbook):
             return []
         }
     }
@@ -3206,7 +3202,8 @@ public final class AppState {
         }
 
         // 1. Smart lists & User lists
-        for smart in SmartList.navigationItems {
+        let destinations = SmartList.navigationItems + (trimmed == "某天" ? [.someday] : [])
+        for smart in destinations {
             if trimmed.isEmpty || smart.title.lowercased().contains(trimmed) {
                 matches.append(
                     .destination(
@@ -3935,27 +3932,7 @@ public final class AppState {
     }
 
     public func deleteSelected() async {
-        let targets = activeSelectedIDs
-        guard !targets.isEmpty else { return }
-        let targetSet = Set(targets)
-        var snapshots: [UndoSnapshot] = []
-        await detachDirectChildren(of: targetSet, snapshots: &snapshots)
-        for id in targets {
-            if let snap = await deleteItemInternal(id: id) {
-                snapshots.append(snap)
-            }
-        }
-        if !snapshots.isEmpty {
-            let removedCount = snapshots.filter { $0.after == nil }.count
-            let msg: String
-            if removedCount == 1, let removed = snapshots.first(where: { $0.after == nil })?.previous {
-                msg = "已删除「\(removed.title)」"
-            } else {
-                msg = "已删除 \(max(1, removedCount)) 项待办"
-            }
-            recordUndo(description: msg, snapshots: snapshots)
-            showToast(UndoToast(message: msg, canUndo: true))
-        }
+        await moveToTrash(activeSelectedIDs)
     }
 
     /// Moving to the unfiled group changes the list without resetting scheduling metadata.
@@ -5139,7 +5116,7 @@ public final class AppState {
         case .smart(.calendar):
             await rescheduleTasks(ids: targets, toDay: calendarSelectedDate, calendar: calendar)
 
-        case .smart(.week), .smart(.matrix), .smart(.logbook):
+        case .smart(.trash), .smart(.week), .smart(.matrix), .smart(.logbook):
             return
         }
         copiedReminderIDs = []
@@ -5169,6 +5146,7 @@ public final class AppState {
             tags = ["anytime"]
         case .smart(.someday):
             tags = ["someday"]
+        case .smart(.trash): return
         case .smart(.logbook):
             selectedDestination = .smart(.today)
             dueDate = calendar.startOfDay(for: now)
@@ -5220,7 +5198,7 @@ public final class AppState {
     public func addInlineTask(_ raw: String, recognize: Bool = true,
                               now: Date = Date(), calendar: Calendar = .current) async -> Bool {
         let title = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard authState == .fullAccess, !title.isEmpty else { return false }
+        guard authState == .fullAccess, selectedDestination != .smart(.trash), !title.isEmpty else { return false }
         let destination = selectedDestination
         var draft = ReminderDraft(title: title, listID: primaryInboxList?.id)
         if let tag = selectedTagFilter { draft.tags = [tag] }
@@ -5298,6 +5276,7 @@ public final class AppState {
             tags = ["anytime"]
         case .smart(.someday):
             tags = ["someday"]
+        case .smart(.trash): return
         case .smart(.logbook):
             selectedDestination = .smart(.today)
             dueDate = cal.startOfDay(for: now)
@@ -5543,35 +5522,107 @@ public final class AppState {
     }
 
     public func deleteItem(id: String) async {
-        var snapshots: [UndoSnapshot] = []
-        await detachDirectChildren(of: [id], snapshots: &snapshots)
-        guard let snap = await deleteItemInternal(id: id), let removed = snap.previous else { return }
-        snapshots.append(snap)
-        let msg = "已删除「\(removed.title)」"
-        recordUndo(description: msg, snapshots: snapshots)
-        showToast(UndoToast(message: msg, undoItemID: id, previousItemState: removed, wasDeleted: true, canUndo: true))
+        await moveToTrash([id])
     }
 
-    private func deleteItemInternal(id: String) async -> UndoSnapshot? {
-        guard let index = reminders.firstIndex(where: { $0.id == id }) else { return nil }
-        let removed = reminders.remove(at: index)
-        if selectedReminderID == id {
-            selectedReminderID = nil
+    private func moveToTrash(_ ids: [String]) async {
+        let batch = Set(ids)
+        var snapshots: [UndoSnapshot] = []
+        var failure: String?
+        for id in ids {
+            guard let item = reminder(for: id) else { continue }
+            let entry = TrashEntry(item: item, children: directSubtasks(of: id))
+            if await changeTrashState(entry, trashed: true, batch: batch) {
+                snapshots.append(UndoSnapshot(deletion: entry))
+            }
+            if let errorMessage { failure = errorMessage }
         }
-        selectedReminderIDs.remove(id)
-        if expandedReminderID == id {
-            expandedReminderID = nil
-        }
+        if let failure { errorMessage = failure }
+        guard !snapshots.isEmpty else { return }
+        let message = "已将 \(snapshots.count) 项移到回收站"
+        recordUndo(description: message, snapshots: snapshots)
+        showToast(UndoToast(message: message, canUndo: true))
+    }
 
-        do {
-            try await store.deleteReminder(id: id)
-            errorMessage = nil
-            return UndoSnapshot(previous: removed, after: nil)
-        } catch {
-            reminders.insert(removed, at: min(index, reminders.count))
-            errorMessage = error.localizedDescription
-            return nil
+    private func changeTrashState(_ entry: TrashEntry, trashed: Bool, batch: Set<String> = []) async -> Bool {
+        let id = entry.id
+        guard bridge.pendingTrashIDs.insert(id).inserted else { return false }
+        defer { bridge.pendingTrashIDs.remove(id) }
+        if trashed {
+            guard reminder(for: id) != nil, !bridge.trashEntries.contains(where: { $0.id == id }) else { return false }
+        } else {
+            guard bridge.trashEntries.contains(where: { $0.token == entry.token }) else { return false }
         }
+        do {
+            let saved = try await store.setTrashed(entry, trashed: trashed)
+            errorMessage = nil
+            reminders.removeAll { $0.id == id }
+            bridge.trashEntries.removeAll { $0.id == id }
+            if trashed {
+                if selectedReminderID == id { selectedReminderID = nil }
+                selectedReminderIDs.remove(id)
+                if expandedReminderID == id { expandedReminderID = nil }
+                bridge.trashEntries.insert(TrashEntry(record: saved) ?? entry, at: 0)
+            } else {
+                reminders.insert(saved, at: 0)
+            }
+            // Detached children remain usable. Never override a new parent or a move.
+            let links = Set(entry.childLinks)
+            // Keep the original link on children deleted in the same operation.
+            // Either task may be restored first, including after a relaunch.
+            let children = links.isEmpty ? [] : reminders.filter {
+                $0.id != id && !batch.contains($0.id) && links.contains($0.stableLinkID)
+            }
+            var childError: String?
+            for var child in children {
+                if trashed {
+                    guard child.parentReminderID == entry.item.stableLinkID || child.parentReminderID == id else { continue }
+                    child.parentReminderID = nil
+                } else {
+                    guard child.parentReminderID == nil, child.listID == saved.listID else { continue }
+                    child.parentReminderID = saved.stableLinkID
+                }
+                if !(await saveItemResult(child)) { childError = errorMessage }
+            }
+            if let childError { errorMessage = childError }
+            bridge.cachedReminders = reminders
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    public func restoreFromTrash(_ entry: TrashEntry) async {
+        guard await changeTrashState(entry, trashed: false) else { return }
+        discardTrashHistory(entry)
+        showToast(UndoToast(message: "已还原到「\(list(for: entry.item.listID)?.qualifiedDisplayTitle ?? "原清单")」", canUndo: false))
+    }
+
+    public func permanentlyDelete(_ entry: TrashEntry) async {
+        guard bridge.trashEntries.contains(where: { $0.token == entry.token }),
+              bridge.pendingTrashIDs.insert(entry.id).inserted else { return }
+        defer { bridge.pendingTrashIDs.remove(entry.id) }
+        do {
+            try await store.deleteTrashedReminder(entry)
+            bridge.trashEntries.removeAll { $0.token == entry.token }
+            discardTrashHistory(entry)
+            errorMessage = nil
+            showToast(UndoToast(message: "已彻底删除", canUndo: false))
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func discardTrashHistory(_ entry: TrashEntry) {
+        func prune(_ stack: [UndoEntry]) -> [UndoEntry] {
+            stack.compactMap { action in
+                let remaining = action.snapshots.filter { $0.trashEntry?.token != entry.token }
+                return remaining.isEmpty ? nil : UndoEntry(id: action.id, description: action.description, snapshots: remaining)
+            }
+        }
+        undoStack = prune(undoStack)
+        redoStack = prune(redoStack)
     }
 
     // MARK: - Undo / Redo Stack
@@ -5607,8 +5658,13 @@ public final class AppState {
     private func applySnapshots(_ snapshots: [UndoSnapshot], forward: Bool) async -> [UndoSnapshot] {
         var inverse: [UndoSnapshot] = []
         let ordered = forward ? snapshots : snapshots.reversed()
+        let batch = Set(snapshots.compactMap { $0.trashEntry?.id })
 
         for snap in ordered {
+            if let entry = snap.trashEntry {
+                if await changeTrashState(entry, trashed: forward, batch: batch) { inverse.append(snap) }
+                continue
+            }
             let fromState = forward ? snap.previous : snap.after
             let toState = forward ? snap.after : snap.previous
 

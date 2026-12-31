@@ -111,6 +111,8 @@ public protocol RemindersStoreProtocol: AnyObject {
     func createReminder(_ draft: ReminderDraft) async throws -> ReminderItem
     func updateReminder(_ item: ReminderItem) async throws -> ReminderItem
     func deleteReminder(id: String) async throws
+    func setTrashed(_ entry: TrashEntry, trashed: Bool) async throws -> ReminderItem
+    func deleteTrashedReminder(_ entry: TrashEntry) async throws
     func createList(title: String, colorHex: String) async throws -> ReminderList
     func renameList(id: String, title: String, colorHex: String) async throws
     func deleteList(id: String) async throws
@@ -126,6 +128,14 @@ public protocol RemindersStoreProtocol: AnyObject {
 }
 
 public extension RemindersStoreProtocol {
+    func setTrashed(_ entry: TrashEntry, trashed: Bool) async throws -> ReminderItem {
+        try await updateReminder(trashed ? entry.record() : entry.item)
+    }
+
+    func deleteTrashedReminder(_ entry: TrashEntry) async throws {
+        try await deleteReminder(id: entry.id)
+    }
+
     func stopObservingChanges(_ token: UUID) {}
     func relocateListToBottom(id: String, newTitle: String, colorHex: String) async throws -> ReminderList {
         try await renameList(id: id, title: newTitle, colorHex: colorHex)

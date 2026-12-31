@@ -401,8 +401,9 @@ struct ExpandedAppStateTests {
         #expect(state.reminder(for: "t1")?.title == "原任务")
 
         // deleteItem rollback
-        store.failDeleteIDs = ["t1"]
-        store.failDeleteError = TestStoreError.boom("delete failed")
+        // Moving to Trash is a reversible write on the existing reminder.
+        store.failUpdateIDs = ["t1"]
+        store.failUpdateError = TestStoreError.boom("delete failed")
         await state.deleteItem(id: "t1")
         #expect(state.reminder(for: "t1") != nil)
         #expect(state.errorMessage?.contains("delete failed") == true)

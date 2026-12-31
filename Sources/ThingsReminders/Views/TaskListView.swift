@@ -17,6 +17,7 @@ struct TaskListView: View {
         case today(daytime: [ReminderItem], evening: [ReminderItem])
         case upcoming([ReminderSection])
         case anytime([ReminderSection])
+        case trash
         case someday([ReminderItem])
         case area(String, [ReminderItem])
         case project(String, [ReminderItem])
@@ -45,7 +46,7 @@ struct TaskListView: View {
                 }
             case .matrix(let sections):
                 for section in sections { collect(section.visibleItems) }
-            case .logbook, .calendar:
+            case .trash, .logbook, .calendar:
                 return []
             }
             return tagSet.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -67,6 +68,7 @@ struct TaskListView: View {
             return .upcoming(state.upcomingSections(now: now, calendar: calendar))
         case .smart(.anytime):
             return .anytime(state.anytimeSections(now: now, calendar: calendar))
+        case .smart(.trash): return .trash
         case .smart(.someday):
             return .someday(state.somedayReminders())
         case .area(let areaName):
@@ -92,7 +94,7 @@ struct TaskListView: View {
         let rowContext = makeRowContext(dateContext: dateContext)
         let tags: [String] = {
             switch resolved {
-            case .logbook, .calendar:
+            case .trash, .logbook, .calendar:
                 return state.availableTagsForCurrentView(now: dateContext.now, calendar: dateContext.calendar)
             default:
                 return resolved.tags
@@ -103,7 +105,7 @@ struct TaskListView: View {
             VStack(spacing: 0) {
                 headerWithSelectionPopovers(logbookPage: logbookPage, selectedIDs: rowContext.activeSelectedIDs)
 
-                if ![SidebarDestination.smart(.calendar), .smart(.matrix), .smart(.logbook)].contains(state.selectedDestination) {
+                if ![SidebarDestination.smart(.calendar), .smart(.matrix), .smart(.logbook), .smart(.trash)].contains(state.selectedDestination) {
                     InlineTaskEntry(state: state)
                         .padding(.horizontal, 19)
                         .padding(.bottom, 10)
@@ -134,7 +136,9 @@ struct TaskListView: View {
                     .padding(.bottom, 8)
                 }
 
-                if state.selectedDestination == .smart(.calendar) {
+                if case .trash = resolved {
+                    TrashView(state: state)
+                } else if state.selectedDestination == .smart(.calendar) {
                     CalendarPageView(state: state) { entry in
                         AnyView(taskEntryRow(entry, showListName: true, context: rowContext))
                     }
@@ -728,7 +732,7 @@ struct TaskListView: View {
                                   color: Color(hex: kind.accentColorHex), context: context)
             }
 
-        case .calendar, .matrix:
+        case .trash, .calendar, .matrix:
             EmptyView()
 
         case .anytime(let rawSections):

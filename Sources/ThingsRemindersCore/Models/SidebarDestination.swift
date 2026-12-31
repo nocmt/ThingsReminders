@@ -7,6 +7,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
     case upcoming
     case anytime
     case someday
+    case trash
     case calendar
     case matrix
     case logbook
@@ -14,7 +15,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
     public var id: String { rawValue }
 
     /// Keep the legacy identifier for stored destinations and imports.
-    public static let navigationItems = allCases.filter { $0 != .inbox }
+    public static let navigationItems = allCases.filter { $0 != .inbox && $0 != .someday }
 
     public var title: String {
         switch self {
@@ -25,6 +26,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
         case .matrix: return "四象限"
         case .calendar: return "日历"
         case .anytime: return "随时"
+        case .trash: return "回收站"
         case .someday: return "某天"
         case .logbook: return "日志簿"
         }
@@ -39,6 +41,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
         case .matrix: return "square.grid.2x2.fill"
         case .calendar: return "calendar.day.timeline.left"
         case .anytime: return "square.stack.3d.up.fill"
+        case .trash: return "trash"
         case .someday: return "archivebox.fill"
         case .logbook: return "checkmark.circle.fill"
         }
@@ -53,6 +56,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
         case .matrix: return "#5075EB"
         case .calendar: return "#5856D6"
         case .anytime: return "#2BA89E"
+        case .trash: return "#888C96"
         case .someday: return "#B59E6B"
         case .logbook: return "#34A853"
         }
@@ -67,6 +71,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
         case .matrix: return "暂无待办事项"
         case .calendar: return "这一天暂无待办安排"
         case .anytime: return "暂无可随时处理的事项"
+        case .trash: return "回收站为空"
         case .someday: return "暂无标记为“某天”的事项"
         case .logbook: return "还没有已完成的事项"
         }

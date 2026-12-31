@@ -60,13 +60,16 @@ public enum AppConfigCodec {
 
     /// Separates user-facing reminders from config sentinel entries in a single pass.
     /// When multiple config entries exist (e.g. from multi-Mac iCloud sync), picks the newest one.
-    public static func partition(_ reminders: [ReminderItem]) -> (userReminders: [ReminderItem], configReminder: ReminderItem?) {
+    public static func partition(_ reminders: [ReminderItem]) -> (userReminders: [ReminderItem], configReminder: ReminderItem?, trash: [TrashEntry]) {
+        var trash: [TrashEntry] = []
         var userReminders: [ReminderItem] = []
         userReminders.reserveCapacity(reminders.count)
         var newestConfig: ReminderItem?
 
         for item in reminders {
-            if isConfigReminder(item) {
+            if let entry = TrashEntry(record: item) {
+                trash.append(entry)
+            } else if isConfigReminder(item) {
                 if let current = newestConfig {
                     let itemDate = item.completionDate ?? item.creationDate ?? .distantPast
                     let currentDate = current.completionDate ?? current.creationDate ?? .distantPast
@@ -81,7 +84,7 @@ public enum AppConfigCodec {
             }
         }
 
-        return (userReminders, newestConfig)
+        return (userReminders, newestConfig, trash.sorted { $0.deletedAt > $1.deletedAt })
     }
 }
 

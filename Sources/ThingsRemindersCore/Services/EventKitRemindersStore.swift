@@ -228,6 +228,11 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
             throw RemindersStoreError.listNotModifiable
         }
 
+        // An editor in another window must not overwrite a pending deletion.
+        if TrashEntry(record: Self.convertReminder(ekReminder)) != nil {
+            throw RemindersStoreError.reminderNotFound(item.id)
+        }
+
         if ekReminder.calendar?.calendarIdentifier != item.listID,
            let targetCalendar = store.calendar(withIdentifier: item.listID) {
             guard targetCalendar.allowsContentModifications else {
@@ -277,6 +282,44 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
         try store.save(ekReminder, commit: true)
         scheduleCoalescedNotify()
         return Self.convertReminder(ekReminder)
+    }
+
+    private func writableReminder(_ entry: TrashEntry, currentlyTrashed: Bool) throws -> EKReminder {
+        guard authorizationState() == .fullAccess else { throw RemindersStoreError.permissionDenied }
+        guard let reminder = store.calendarItem(withIdentifier: entry.id) as? EKReminder,
+              TrashEntry(record: Self.convertReminder(reminder))?.token == (currentlyTrashed ? entry.token : nil)
+        else { throw RemindersStoreError.reminderNotFound(entry.id) }
+        guard reminder.calendar?.allowsContentModifications == true else { throw RemindersStoreError.listNotModifiable }
+        return reminder
+    }
+
+    public func setTrashed(_ entry: TrashEntry, trashed: Bool) async throws -> ReminderItem {
+        let reminder = try writableReminder(entry, currentlyTrashed: !trashed)
+        // Preserve raw notes, dates and custom alarms. Clear recurrence before
+        // completion so this operation does not generate the next occurrence.
+        if trashed {
+            reminder.notes = try entry.markedNotes(reminder.notes)
+            reminder.recurrenceRules = nil
+            reminder.isCompleted = true
+            reminder.completionDate = entry.deletedAt
+        } else {
+            let notes = reminder.notes ?? ""
+            reminder.notes = notes.firstIndex(where: \.isNewline).map { String(notes[notes.index(after: $0)...]) }
+            reminder.isCompleted = entry.item.isCompleted
+            reminder.completionDate = entry.item.completionDate
+            if let recurrence = entry.item.recurrenceRule, let rule = Self.ekRecurrenceRule(from: recurrence) {
+                reminder.addRecurrenceRule(rule)
+            }
+        }
+        try store.save(reminder, commit: true)
+        scheduleCoalescedNotify()
+        return Self.convertReminder(reminder)
+    }
+
+    public func deleteTrashedReminder(_ entry: TrashEntry) async throws {
+        let reminder = try writableReminder(entry, currentlyTrashed: true)
+        try store.remove(reminder, commit: true)
+        scheduleCoalescedNotify()
     }
 
     public func deleteReminder(id: String) async throws {
