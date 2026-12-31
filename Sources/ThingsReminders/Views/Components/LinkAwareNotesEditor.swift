@@ -2,7 +2,19 @@ import AppKit
 import SwiftUI
 import ThingsRemindersCore
 
-private final class NotesNSTextView: NSTextView {
+struct MarkdownEditorCommand: Equatable {
+    enum Action: Equatable {
+        case bold
+        case italic
+        case highlight
+        case heading(Int)
+    }
+
+    let id = UUID()
+    let action: Action
+}
+
+fileprivate final class NotesNSTextView: NSTextView {
     var slashCommands = false
     var onChecklist: (() -> Void)?
     var onSubtask: (() -> Void)?
@@ -70,6 +82,7 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
     var onSubtask: (() -> Void)?
     var onTags: (() -> Void)?
     var onEndEditing: (() -> Void)?
+    var formatCommand: MarkdownEditorCommand? = nil
     @Environment(\.isEnabled) private var isEnabled
 
     func makeCoordinator() -> Coordinator {
@@ -145,6 +158,10 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
             context.coordinator.applyLinkHighlighting(to: textView)
             scrollView.invalidateIntrinsicContentSize()
         }
+        if let formatCommand, formatCommand.id != context.coordinator.lastFormatCommandID {
+            context.coordinator.lastFormatCommandID = formatCommand.id
+            context.coordinator.apply(formatCommand.action, to: textView)
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
@@ -172,6 +189,7 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
         var lastSyncedText: String = ""
         var lastAppliedLinks: [DetectedNoteLink] = []
         var lastReportedHeight: CGFloat = 0
+        var lastFormatCommandID: UUID?
 
         init(parent: LinkAwareNotesEditor) {
             self.parent = parent
@@ -271,6 +289,41 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
                 .font: parent.font,
                 .foregroundColor: NSColor.labelColor,
             ]
+        }
+
+        fileprivate func apply(_ action: MarkdownEditorCommand.Action, to textView: NotesNSTextView) {
+            let selected = textView.selectedRange()
+            let original = textView.string
+            let result: (text: String, selectedRange: NSRange)
+            switch action {
+            case .bold:
+                result = MarkdownFormatter.wrapSelection(text: original, selectedRange: selected,
+                                                           prefix: "**", suffix: "**")
+            case .italic:
+                result = MarkdownFormatter.wrapSelection(text: original, selectedRange: selected,
+                                                           prefix: "*", suffix: "*")
+            case .highlight:
+                result = MarkdownFormatter.wrapSelection(text: original, selectedRange: selected,
+                                                           prefix: "==", suffix: "==")
+            case .heading(let level):
+                let clampedLevel = min(3, max(1, level))
+                result = MarkdownFormatter.toggleLinePrefix(
+                    text: original,
+                    selectedRange: selected,
+                    prefix: String(repeating: "#", count: clampedLevel) + " "
+                )
+            }
+
+            let fullRange = NSRange(location: 0, length: (original as NSString).length)
+            guard textView.shouldChangeText(in: fullRange, replacementString: result.text) else { return }
+            textView.textStorage?.replaceCharacters(in: fullRange, with: result.text)
+            textView.didChangeText()
+            textView.setSelectedRange(result.selectedRange)
+            lastSyncedText = result.text
+            if parent.text != result.text {
+                parent.text = result.text
+            }
+            textView.window?.makeFirstResponder(textView)
         }
     }
 }

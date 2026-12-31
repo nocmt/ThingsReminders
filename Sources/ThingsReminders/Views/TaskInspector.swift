@@ -46,6 +46,9 @@ private struct TaskDetail: View {
     @State private var editingChecklistID: UUID?
     @State private var checklistEditTitle = ""
     @State private var checklistDropTarget: UUID?
+    @State private var markdownCommand: MarkdownEditorCommand?
+    @State private var showMarkdownOutline = false
+    @State private var hoveredMarkdownAction = ""
 
     private var writable: Bool { state.list(for: item.listID)?.allowsContentModifications == true }
     private var flagColor: Color {
@@ -155,18 +158,126 @@ private struct TaskDetail: View {
     }
 
     private var notesEditor: some View {
-        LinkAwareNotesEditor(text: Binding(get: { notes ?? item.notesBody }, set: {
-            notes = $0
-            queueSave()
-        }), font: .systemFont(ofSize: 15), minHeight: 44, maxHeight: 330, slashCommands: true,
-        onChecklist: { start(.checklist) }, onSubtask: { start(.subtask) }, onTags: { present(.tags) }, onEndEditing: flush)
-        .disabled(!writable)
-        .overlay(alignment: .topLeading) {
-            if (notes ?? item.notesBody).isEmpty {
-                Text(writable ? "添加描述，输入 / 插入内容" : "无备注")
-                    .font(.system(size: 15)).foregroundStyle(.tertiary)
-                    .padding(.leading, 5).padding(.top, 3).allowsHitTesting(false)
+        let currentNotes = notes ?? item.notesBody
+        let outline = MarkdownOutline.parse(currentNotes)
+        return VStack(alignment: .leading, spacing: 6) {
+            if writable {
+                markdownToolbar(hasHeadings: !outline.nodes.isEmpty)
             }
+            LinkAwareNotesEditor(
+                text: Binding(get: { notes ?? item.notesBody }, set: {
+                    notes = $0
+                    queueSave()
+                }),
+                font: .systemFont(ofSize: 15),
+                minHeight: 44,
+                maxHeight: 330,
+                slashCommands: true,
+                onChecklist: { start(.checklist) },
+                onSubtask: { start(.subtask) },
+                onTags: { present(.tags) },
+                onEndEditing: flush,
+                formatCommand: markdownCommand
+            )
+            .disabled(!writable)
+            .overlay(alignment: .topLeading) {
+                if currentNotes.isEmpty {
+                    Text(writable ? "添加描述，输入 / 插入内容" : "无备注")
+                        .font(.system(size: 15)).foregroundStyle(.tertiary)
+                        .padding(.leading, 5).padding(.top, 3).allowsHitTesting(false)
+                }
+            }
+            if showMarkdownOutline {
+                markdownOutlineView(outline)
+            }
+        }
+    }
+
+    private func markdownToolbar(hasHeadings: Bool) -> some View {
+        HStack(spacing: 2) {
+            markdownButton("H1", help: "一级标题", action: .heading(1)).keyboardShortcut("1", modifiers: [.command, .option])
+            markdownButton("H2", help: "二级标题", action: .heading(2)).keyboardShortcut("2", modifiers: [.command, .option])
+            markdownButton("H3", help: "三级标题", action: .heading(3)).keyboardShortcut("3", modifiers: [.command, .option])
+            Divider().frame(height: 15).padding(.horizontal, 3)
+            markdownButton(systemImage: "bold", help: "粗体", action: .bold).keyboardShortcut("b", modifiers: .command)
+            markdownButton(systemImage: "italic", help: "斜体", action: .italic).keyboardShortcut("i", modifiers: .command)
+            markdownButton(systemImage: "highlighter", help: "高亮", action: .highlight).keyboardShortcut("h", modifiers: [.command, .shift])
+            Spacer(minLength: 4)
+            Button {
+                withAnimation(.easeOut(duration: 0.14)) { showMarkdownOutline.toggle() }
+            } label: {
+                Label("大纲", systemImage: "list.bullet.indent")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(showMarkdownOutline ? ThingsTheme.accentBlue : Color.secondary)
+                    .padding(.horizontal, 7)
+                    .frame(height: 25)
+                    .background(showMarkdownOutline ? ThingsTheme.accentBlue.opacity(0.11) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!hasHeadings)
+            .help(hasHeadings ? "折叠查看标题大纲" : "使用 # 标题后可使用大纲")
+            .keyboardShortcut("o", modifiers: [.command, .option])
+            .accessibilityLabel("标题大纲")
+        }
+        .padding(.horizontal, 5)
+        .frame(height: 30)
+        .background(Color.secondary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func markdownButton(_ title: String, help: String,
+                                action: MarkdownEditorCommand.Action) -> some View {
+        markdownButton(label: AnyView(Text(title).font(.system(size: 10.5, weight: .bold))), help: help, action: action)
+    }
+
+    private func markdownButton(systemImage: String, help: String,
+                                action: MarkdownEditorCommand.Action) -> some View {
+        markdownButton(label: AnyView(Image(systemName: systemImage).font(.system(size: 12, weight: .semibold))),
+                       help: help, action: action)
+    }
+
+    private func markdownButton(label: AnyView, help: String,
+                                action: MarkdownEditorCommand.Action) -> some View {
+        Button {
+            markdownCommand = MarkdownEditorCommand(action: action)
+        } label: {
+            label
+                .foregroundStyle(hoveredMarkdownAction == help ? ThingsTheme.accentBlue : Color.secondary)
+                .frame(width: 25, height: 25)
+                .background(hoveredMarkdownAction == help ? ThingsTheme.hoverRowBackground : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+        .onHover { inside in
+            if inside { hoveredMarkdownAction = help }
+            else if hoveredMarkdownAction == help { hoveredMarkdownAction = "" }
+        }
+    }
+
+    private func markdownOutlineView(_ document: MarkdownOutlineDocument) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                if !document.preamble.isEmpty {
+                    Text(document.preamble)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(document.nodes) { node in
+                    MarkdownOutlineNodeView(node: node)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxHeight: 170)
+        .background(Color.secondary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Color.secondary.opacity(0.12), lineWidth: 1)
         }
     }
 
@@ -557,5 +668,41 @@ struct TaskContentActions: View {
         text.sizeToFit()
         info.horizontalPagination = .fit
         NSPrintOperation(view: text, printInfo: info).run()
+    }
+}
+
+private struct MarkdownOutlineNodeView: View {
+    let node: MarkdownOutlineNode
+    @State private var expanded = true
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 7) {
+                if !node.content.isEmpty {
+                    Text(node.content)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .padding(.leading, 10)
+                }
+                ForEach(node.children) { child in
+                    MarkdownOutlineNodeView(node: child)
+                        .padding(.leading, 10)
+                }
+            }
+            .padding(.top, 5)
+        } label: {
+            HStack(spacing: 6) {
+                Text("#\(node.level)")
+                    .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(ThingsTheme.accentBlue)
+                    .frame(width: 20)
+                Text(node.title)
+                    .font(.system(size: node.level == 1 ? 14.5 : node.level == 2 ? 13.5 : 12.5,
+                                  weight: node.level == 1 ? .semibold : .medium))
+                    .lineLimit(2)
+            }
+        }
+        .tint(.secondary)
     }
 }
