@@ -3813,7 +3813,13 @@ public final class AppState {
                 continue
             }
             guard let next = change.applying(to: current, now: now, calendar: calendar) else {
-                failure = current.isRecurring && change == .clear ? "请先取消重复规则，再清除日期。" : "该日期或时刻无效。"
+                if current.isRecurring && change == .clear {
+                    failure = "请先取消重复规则，再清除日期。"
+                } else if current.isRecurring, case .range = change {
+                    failure = "重复任务暂不支持时间段。"
+                } else {
+                    failure = "该日期或时刻无效。"
+                }
                 continue
             }
             guard next != current else { continue }

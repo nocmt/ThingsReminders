@@ -660,23 +660,23 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
         }
 
         if let startDate {
-            if let existing = reminder.startDateComponents {
-                let existingCal = greg
-                var dayComps = existingCal.dateComponents([.year, .month, .day], from: startDate)
-                dayComps.calendar = existingCal
-                dayComps.timeZone = existing.timeZone
-                if existing.hour != nil || existing.minute != nil {
-                    dayComps.hour = existing.hour
-                    dayComps.minute = existing.minute
-                    dayComps.second = existing.second
-                }
-                reminder.startDateComponents = dayComps
+            var startComps = greg.dateComponents([.year, .month, .day], from: startDate)
+            startComps.calendar = greg
+            if dueDate != nil, hasDueTime {
+                let time = greg.dateComponents([.hour, .minute], from: startDate)
+                startComps.hour = time.hour
+                startComps.minute = time.minute
+                startComps.timeZone = TimeZone.current
+            } else if dueDate == nil, let existing = reminder.startDateComponents,
+                      existing.hour != nil || existing.minute != nil {
+                startComps.hour = existing.hour
+                startComps.minute = existing.minute
+                startComps.second = existing.second
+                startComps.timeZone = existing.timeZone
             } else {
-                var comps = greg.dateComponents([.year, .month, .day], from: startDate)
-                comps.calendar = greg
-                comps.timeZone = nil
-                reminder.startDateComponents = comps
+                startComps.timeZone = nil
             }
+            reminder.startDateComponents = startComps
         } else if effectiveRule != nil, let dueComps = reminder.dueDateComponents {
             // EventKit/iCloud repeating reminders expect startDateComponents aligned with dueDateComponents.
             reminder.startDateComponents = dueComps

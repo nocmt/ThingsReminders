@@ -140,8 +140,7 @@ private struct TaskDetail: View {
             }.disabled(!writable)
             Divider().frame(height: 18)
             menuButton(.date, "设置日期") {
-                Label(item.effectiveScheduleDate?.formatted(date: .abbreviated, time: item.hasDueTime ? .shortened : .omitted)
-                      ?? "设置日期", systemImage: "calendar")
+                Label(TaskDateFormatter.scheduleText(for: item) ?? "设置日期", systemImage: "calendar")
                     .foregroundStyle(item.effectiveScheduleDate == nil ? Color.secondary : ThingsTheme.accentBlue)
                     .font(.system(size: 14)).lineLimit(1)
             }

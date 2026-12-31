@@ -332,6 +332,16 @@ public struct ReminderItem: Identifiable, Hashable, Sendable {
         dueDate ?? startDate
     }
 
+    public func scheduleRange(calendar: Calendar = .current) -> (start: Date, end: Date)? {
+        guard let startDate, let dueDate else { return nil }
+        if hasDueTime {
+            return dueDate > startDate ? (startDate, dueDate) : nil
+        }
+        let startDay = calendar.startOfDay(for: startDate)
+        let endDay = calendar.startOfDay(for: dueDate)
+        return endDay > startDay ? (startDay, endDay) : nil
+    }
+
     public var hasNotesOrChecklist: Bool {
         !notesBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !checklist.isEmpty
     }

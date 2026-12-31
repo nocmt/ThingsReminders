@@ -152,7 +152,7 @@ struct TaskActionMenu: View {
             }
         }
         .padding(active == .move ? 0 : 10)
-        .frame(width: active == .move ? MovePopoverView.width : active == .date ? 306 : 258)
+        .frame(width: menuWidth)
         .background(ThingsTheme.cardBackground)
         .onExitCommand { dirtyTime = false; close() }
         .onDisappear {
@@ -187,19 +187,17 @@ struct TaskActionMenu: View {
             action("更多操作", "ellipsis.circle", value: "›") { page = .more }
             action("删除", "trash", danger: true) { close(); Task { await state.deleteSelected() } }
         case .date:
-            dates(item, includeCustom: false)
-            DatePicker("选择日期", selection: Binding(
-                get: { item.effectiveScheduleDate ?? Date() },
-                set: { schedule(.day($0)) }
-            ), displayedComponents: .date)
-            .datePickerStyle(.graphical).labelsHidden().frame(maxWidth: .infinity)
-            action("时间", "clock", value: timeText(item)) { page = .clock }
-            action("重复与截止日期…", "repeat") {
-                close()
-                DispatchQueue.main.async { state.isWhenPopoverForSelectionPresented = true }
-            }
-            action("清除排期", "calendar.badge.minus", danger: true) { schedule(.clear) }
-                .disabled(item.isRecurring)
+            TaskDateEditor(
+                item: item,
+                onApply: { schedule($0) },
+                onClear: { schedule(.clear) },
+                onEditTime: { page = .clock },
+                onOpenMore: {
+                    close()
+                    DispatchQueue.main.async { state.isWhenPopoverForSelectionPresented = true }
+                }
+            )
+            .id(item.id)
         case .clock:
             clock(item)
         case .priority:
@@ -247,8 +245,25 @@ struct TaskActionMenu: View {
     }
 
     private func timeText(_ item: ReminderItem) -> String {
+        if let range = item.scheduleRange() {
+            if item.hasDueTime {
+                let start = range.start.formatted(date: .omitted, time: .shortened)
+                let end = range.end.formatted(date: .omitted, time: .shortened)
+                return "\(start)–\(end)"
+            }
+            return "全天"
+        }
         guard let date = item.effectiveScheduleDate else { return "未设置" }
         return item.hasDueTime ? date.formatted(date: .omitted, time: .shortened) : "全天"
+    }
+
+    private var menuWidth: CGFloat {
+        switch active {
+        case .move: return MovePopoverView.width
+        case .date: return 372
+        case .main: return 316
+        default: return 278
+        }
     }
 
     private func action(_ title: String, _ symbol: String, value: String = "", danger: Bool = false,
@@ -272,12 +287,13 @@ struct TaskActionMenu: View {
         }
     }
 
-    private func tile(_ text: String, _ icon: String, tint: Color = .primary, selected: Bool = false,
+    private func tile(_ text: String, _ icon: String, tint: Color = .primary, titleTint: Color = .primary,
+                      selected: Bool = false,
                       perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             VStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 17)).foregroundStyle(tint)
-                Text(text).font(.system(size: 12.5)).lineLimit(1)
+                Text(text).font(.system(size: 12.5)).foregroundStyle(titleTint).lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(selected ? ThingsTheme.accentBlue.opacity(0.14) : hovering == text ? ThingsTheme.hoverRowBackground : .clear,
@@ -289,9 +305,10 @@ struct TaskActionMenu: View {
         }
     }
 
-    private func dates(_ item: ReminderItem, includeCustom: Bool = true) -> some View {
+    private func dates(_ item: ReminderItem) -> some View {
         let cal = Calendar.current
         let now = Date()
+        let canClear = item.effectiveScheduleDate != nil && !item.isRecurring
         return VStack(alignment: .leading, spacing: 3) {
             Text(ids.count > 1 ? "日期 · 已选 \(ids.count) 项" : "日期")
                 .font(.system(size: 13)).foregroundStyle(.secondary).padding(.horizontal, 9)
@@ -305,7 +322,14 @@ struct TaskActionMenu: View {
                         }
                     }
                 }
-                if includeCustom { tile("自定义", "calendar") { page = .date } }
+                tile("自定义", "calendar") { page = .date }
+                tile("清除日期", "calendar.badge.minus",
+                     tint: canClear ? ThingsTheme.overdueRed : .secondary,
+                     titleTint: canClear ? ThingsTheme.overdueRed : .secondary) {
+                    schedule(.clear)
+                }
+                .disabled(!canClear)
+                .help(item.isRecurring ? "请先取消重复规则，再清除日期" : "清除任务日期")
             }
         }
     }

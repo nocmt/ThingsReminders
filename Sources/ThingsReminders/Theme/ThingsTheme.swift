@@ -212,6 +212,15 @@ enum TaskDateFormatter {
     }
 
     static func badgeText(for item: ReminderItem, context: DateContext) -> (text: String, isOverdue: Bool, isEvening: Bool)? {
+        if let range = item.scheduleRange(calendar: context.calendar) {
+            let overdue = !item.isCompleted && context.calendar.startOfDay(for: range.end) < context.startOfToday
+            let isEvening = !item.isCompleted
+                && item.hasDueTime
+                && context.calendar.isDate(range.end, inSameDayAs: context.now)
+                && context.calendar.component(.hour, from: range.end) >= 18
+            return (rangeText(for: item, range: range, calendar: context.calendar, now: context.now), overdue, isEvening)
+        }
+
         guard let due = item.dueDate else {
             if item.isSomeday {
                 return ("某天", false, false)
@@ -255,6 +264,40 @@ enum TaskDateFormatter {
         let sameYear = calendar.component(.year, from: due) == context.currentYear
         let formatter = sameYear ? monthDayFormatter : fullDateFormatter
         return (formatter.string(from: due), false, false)
+    }
+
+    static func scheduleText(for item: ReminderItem, now: Date = Date(), calendar: Calendar = .current) -> String? {
+        if let range = item.scheduleRange(calendar: calendar) {
+            return rangeText(for: item, range: range, calendar: calendar, now: now)
+        }
+        guard let date = item.effectiveScheduleDate else { return nil }
+        if item.hasDueTime {
+            return "\(dayText(date, now: now, calendar: calendar)) \(timeFormatter.string(from: date))"
+        }
+        return dayText(date, now: now, calendar: calendar)
+    }
+
+    private static func rangeText(for item: ReminderItem, range: (start: Date, end: Date), calendar: Calendar,
+                                  now: Date) -> String {
+        if item.hasDueTime {
+            if calendar.isDate(range.start, inSameDayAs: range.end) {
+                return "\(dayText(range.start, now: now, calendar: calendar)) \(timeFormatter.string(from: range.start))–\(timeFormatter.string(from: range.end))"
+            }
+            return "\(shortDateFormatter.string(from: range.start)) \(timeFormatter.string(from: range.start))–\(shortDateFormatter.string(from: range.end)) \(timeFormatter.string(from: range.end))"
+        }
+        if calendar.component(.year, from: range.start) == calendar.component(.year, from: range.end) {
+            return "\(monthDayFormatter.string(from: range.start))–\(monthDayFormatter.string(from: range.end))"
+        }
+        return "\(fullDateFormatter.string(from: range.start))–\(fullDateFormatter.string(from: range.end))"
+    }
+
+    private static func dayText(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return "今天" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(date, inSameDayAs: tomorrow) { return "明天" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday) { return "昨天" }
+        return monthDayFormatter.string(from: date)
     }
 
     static func deadlineBadgeText(

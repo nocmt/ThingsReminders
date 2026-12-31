@@ -5,6 +5,7 @@ public enum QuickSchedule: Equatable, Sendable {
     case day(Date)
     case time(hour: Int, minute: Int)
     case allDay
+    case range(start: Date, end: Date, isAllDay: Bool)
     case clear
 
     public func applying(to original: ReminderItem, now: Date = Date(), calendar: Calendar = .current) -> ReminderItem? {
@@ -28,6 +29,28 @@ public enum QuickSchedule: Equatable, Sendable {
             day = existing
             hour = nil
             minute = nil
+        case let .range(start, end, isAllDay):
+            guard !item.isRecurring else { return nil }
+            let rangeStart: Date
+            let rangeEnd: Date
+            if isAllDay {
+                rangeStart = calendar.startOfDay(for: start)
+                rangeEnd = calendar.startOfDay(for: end)
+                guard rangeEnd >= rangeStart else { return nil }
+            } else {
+                guard let startMinute = Self.minutePrecisionDate(start, calendar: calendar),
+                      let endMinute = Self.minutePrecisionDate(end, calendar: calendar),
+                      endMinute > startMinute else { return nil }
+                rangeStart = startMinute
+                rangeEnd = endMinute
+            }
+            item.startDate = isAllDay && rangeStart == rangeEnd ? nil : rangeStart
+            item.dueDate = rangeEnd
+            item.hasDueTime = !isAllDay
+            item.setSomeday(false)
+            item.setEveningTag(false)
+            item.setAnytimeTag(false)
+            return item
         case .clear:
             guard !item.isRecurring else { return nil }
             item.dueDate = nil
@@ -47,5 +70,10 @@ public enum QuickSchedule: Equatable, Sendable {
         item.setEveningTag(false)
         item.setAnytimeTag(false)
         return item
+    }
+
+    private static func minutePrecisionDate(_ date: Date, calendar: Calendar) -> Date? {
+        let components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        return calendar.date(from: components)
     }
 }

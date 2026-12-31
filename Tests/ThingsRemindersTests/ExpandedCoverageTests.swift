@@ -126,6 +126,40 @@ struct EventKitStoreHelpersTests {
         #expect((ekReminder.recurrenceRules ?? []).isEmpty)
     }
 
+    @Test func rangeScheduleRoundTripsStartAndEndTimes() {
+        var greg = Calendar(identifier: .gregorian)
+        greg.timeZone = TimeZone.current
+        let start = greg.date(from: DateComponents(year: 2027, month: 1, day: 2, hour: 15, minute: 30))!
+        let end = greg.date(from: DateComponents(year: 2027, month: 1, day: 2, hour: 16, minute: 45))!
+        let reminder = EKReminder(eventStore: EKEventStore())
+
+        EventKitRemindersStore.applySchedule(
+            to: reminder,
+            dueDate: end,
+            hasDueTime: true,
+            startDate: start,
+            recurrence: .none,
+            recurrenceRule: nil
+        )
+        #expect(reminder.startDateComponents?.hour == 15)
+        #expect(reminder.startDateComponents?.minute == 30)
+        #expect(reminder.dueDateComponents?.hour == 16)
+        #expect(reminder.dueDateComponents?.minute == 45)
+
+        EventKitRemindersStore.applySchedule(
+            to: reminder,
+            dueDate: greg.startOfDay(for: end),
+            hasDueTime: false,
+            startDate: greg.startOfDay(for: start),
+            recurrence: .none,
+            recurrenceRule: nil
+        )
+        #expect(reminder.startDateComponents?.hour == nil)
+        #expect(reminder.startDateComponents?.minute == nil)
+        #expect(reminder.dueDateComponents?.hour == nil)
+        #expect(reminder.dueDateComponents?.minute == nil)
+    }
+
     @MainActor @Test func appStateRecurrenceInvariantsBatchScheduleAndClearing() async {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
