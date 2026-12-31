@@ -49,6 +49,16 @@ private struct TaskDetail: View {
     @State private var markdownCommand: MarkdownEditorCommand?
     @State private var showMarkdownOutline = false
     @State private var hoveredMarkdownAction = ""
+    @State private var attachments: [TaskAttachment] = []
+    @State private var hoveredAttachmentID: UUID?
+    private let attachmentStore = TaskAttachmentStore.shared
+
+    private static let screenshotNameFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return formatter
+    }()
 
     private var writable: Bool { state.list(for: item.listID)?.allowsContentModifications == true }
     private var flagColor: Color {
@@ -77,6 +87,7 @@ private struct TaskDetail: View {
         }
         .onChange(of: menu) { _, value in state.isRowPopoverPresented = value != nil || showingContentActions }
         .onChange(of: showingContentActions) { _, value in state.isRowPopoverPresented = value || menu != nil }
+        .onAppear { loadAttachments() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in flush() }
         .onDisappear {
             if menu != nil || showingContentActions { state.isRowPopoverPresented = false }
@@ -132,6 +143,7 @@ private struct TaskDetail: View {
                 }
             }
             notesEditor
+            attachmentsSection
             checklist
             subtasks
         }
@@ -176,6 +188,7 @@ private struct TaskDetail: View {
                 onChecklist: { start(.checklist) },
                 onSubtask: { start(.subtask) },
                 onTags: { present(.tags) },
+                onPasteImage: { addClipboardScreenshot() },
                 onEndEditing: flush,
                 formatCommand: markdownCommand
             )
@@ -278,6 +291,209 @@ private struct TaskDetail: View {
         .overlay {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .strokeBorder(Color.secondary.opacity(0.12), lineWidth: 1)
+        }
+    }
+
+    @ViewBuilder
+    private var attachmentsSection: some View {
+        if writable || !attachments.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 7) {
+                    Image(systemName: "paperclip")
+                        .font(.system(size: 12.5, weight: .medium))
+                    Text("附件")
+                        .font(.system(size: 13, weight: .semibold))
+                    if !attachments.isEmpty {
+                        Text("\(attachments.count)")
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    if writable {
+                        Button {
+                            addClipboardScreenshot()
+                        } label: {
+                            Label("粘贴截图", systemImage: "photo.on.rectangle")
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .help("粘贴剪贴板中的截图")
+
+                        Button {
+                            chooseAttachmentFiles()
+                        } label: {
+                            Label("添加文件", systemImage: "folder.badge.plus")
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(ThingsTheme.accentBlue)
+                        .help("选择文件并保存快捷引用")
+                    }
+                }
+                .foregroundStyle(.secondary)
+
+                if attachments.isEmpty {
+                    Text("粘贴截图，或选择文件建立快捷引用")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 2)
+                        .padding(.bottom, 2)
+                } else {
+                    ForEach(attachments) { attachment in
+                        attachmentRow(attachment)
+                    }
+                }
+            }
+            .padding(10)
+            .background(Color.secondary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.secondary.opacity(0.10), lineWidth: 1)
+            }
+        }
+    }
+
+    private func attachmentRow(_ attachment: TaskAttachment) -> some View {
+        let url = attachmentStore.resolveURL(for: attachment)
+        let missing = url == nil
+        return Button {
+            openAttachment(attachment)
+        } label: {
+            HStack(spacing: 9) {
+                attachmentThumbnail(attachment, url: url)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(attachment.name)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(missing ? "文件已移动或不存在" : (attachment.isFileReference ? "文件引用" : "已保存截图"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(missing ? ThingsTheme.overdueRed : Color.secondary)
+                }
+                Spacer(minLength: 4)
+                if missing {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThingsTheme.overdueRed)
+                } else {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .background(hoveredAttachmentID == attachment.id ? ThingsTheme.hoverRowBackground : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(missing ? "附件文件不存在" : "打开 \(attachment.name)")
+        .onHover { inside in
+            if inside { hoveredAttachmentID = attachment.id }
+            else if hoveredAttachmentID == attachment.id { hoveredAttachmentID = nil }
+        }
+        .contextMenu {
+            Button("打开") { openAttachment(attachment) }.disabled(missing)
+            Button("在 Finder 中显示") {
+                guard let url = attachmentStore.resolveURL(for: attachment) else { return }
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }.disabled(missing)
+            if writable {
+                Divider()
+                Button("移除附件", role: .destructive) { removeAttachment(attachment) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func attachmentThumbnail(_ attachment: TaskAttachment, url: URL?) -> some View {
+        if attachment.kind == .image, let url, let image = NSImage(contentsOf: url) {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 44, height: 30)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .strokeBorder(Color.secondary.opacity(0.18), lineWidth: 1)
+                }
+        } else {
+            Image(systemName: attachment.kind == .image ? "photo" : "doc")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(attachment.isFileReference ? ThingsTheme.accentBlue : Color.secondary)
+                .frame(width: 44, height: 30)
+                .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+    }
+
+    private func loadAttachments() {
+        do {
+            attachments = try attachmentStore.attachments(for: item.stableLinkID)
+        } catch {
+            state.errorMessage = error.localizedDescription
+        }
+    }
+
+    private func addClipboardScreenshot() {
+        guard writable else { return }
+        guard let image = NSPasteboard.general.readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage,
+              let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff),
+              let data = bitmap.representation(using: .png, properties: [:]) else {
+            state.errorMessage = "剪贴板中没有可粘贴的截图。"
+            return
+        }
+        let name = "截图 \(Self.screenshotNameFormatter.string(from: Date())).png"
+        do {
+            let attachment = try attachmentStore.addCopiedData(
+                taskID: item.stableLinkID,
+                name: name,
+                data: data,
+                fileExtension: "png"
+            )
+            attachments.insert(attachment, at: 0)
+            state.errorMessage = nil
+        } catch {
+            state.errorMessage = error.localizedDescription
+        }
+    }
+
+    private func chooseAttachmentFiles() {
+        guard writable else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.prompt = "添加引用"
+        guard panel.runModal() == .OK else { return }
+        do {
+            for url in panel.urls {
+                _ = try attachmentStore.addFileReference(taskID: item.stableLinkID, url: url)
+            }
+            attachments = try attachmentStore.attachments(for: item.stableLinkID)
+            state.errorMessage = nil
+        } catch {
+            state.errorMessage = error.localizedDescription
+        }
+    }
+
+    private func openAttachment(_ attachment: TaskAttachment) {
+        guard let url = attachmentStore.resolveURL(for: attachment) else {
+            state.errorMessage = "附件文件已移动或不存在：\(attachment.name)"
+            return
+        }
+        _ = url.startAccessingSecurityScopedResource()
+        NSWorkspace.shared.open(url)
+    }
+
+    private func removeAttachment(_ attachment: TaskAttachment) {
+        do {
+            try attachmentStore.remove(id: attachment.id)
+            attachments.removeAll { $0.id == attachment.id }
+        } catch {
+            state.errorMessage = error.localizedDescription
         }
     }
 

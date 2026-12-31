@@ -19,6 +19,7 @@ fileprivate final class NotesNSTextView: NSTextView {
     var onChecklist: (() -> Void)?
     var onSubtask: (() -> Void)?
     var onTags: (() -> Void)?
+    var onPasteImage: (() -> Void)?
 
     override func keyDown(with event: NSEvent) {
         let range = selectedRange()
@@ -67,6 +68,12 @@ fileprivate final class NotesNSTextView: NSTextView {
     }
 
     override func paste(_ sender: Any?) {
+        if let onPasteImage,
+           let images = NSPasteboard.general.readObjects(forClasses: [NSImage.self], options: nil),
+           !images.isEmpty {
+            onPasteImage()
+            return
+        }
         // Always paste plain text so pasted URLs/Markdown keep consistent styling.
         pasteAsPlainText(sender)
     }
@@ -81,6 +88,7 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
     var onChecklist: (() -> Void)?
     var onSubtask: (() -> Void)?
     var onTags: (() -> Void)?
+    var onPasteImage: (() -> Void)? = nil
     var onEndEditing: (() -> Void)?
     var formatCommand: MarkdownEditorCommand? = nil
     @Environment(\.isEnabled) private var isEnabled
@@ -105,6 +113,7 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
         let textView = NotesNSTextView()
         textView.isEditable = isEnabled
         textView.slashCommands = slashCommands
+        textView.onPasteImage = onPasteImage
         textView.isSelectable = true
         textView.isRichText = false
         textView.allowsUndo = true
@@ -146,6 +155,7 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
         textView.onChecklist = onChecklist
         textView.onSubtask = onSubtask
         textView.onTags = onTags
+        textView.onPasteImage = onPasteImage
         if textView.font != font {
             textView.font = font
         }
