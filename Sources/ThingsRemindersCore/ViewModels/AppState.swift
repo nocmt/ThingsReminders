@@ -266,6 +266,7 @@ public final class AppState {
 
     public var isQuickFindPresented: Bool = false
     public var quickFindInitialQuery: String = ""
+    public var isWeeklyExportPresented = false
     public var isQuickEntryPresented: Bool = false
     public var isNewListSheetPresented: Bool = false
     public var areaBeingEdited: AreaGroup?
@@ -436,6 +437,7 @@ public final class AppState {
 
     public var isAnyOverlayOrSheetPresented: Bool {
         isQuickFindPresented
+            || isWeeklyExportPresented
             || isQuickEntryPresented
             || isNewListSheetPresented
             || isNewProjectSheetPresented
