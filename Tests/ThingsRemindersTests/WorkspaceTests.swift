@@ -24,6 +24,21 @@ struct WorkspaceTests {
         return store
     }
 
+    @Test func detailMarkdownUsesOnlyPublicContent() {
+        let item = ReminderItem(id: "1", listID: "w", title: "评审", notesBody: "参会人",
+                                checklist: [ChecklistItem(title: "预览", isCompleted: true)],
+                                tags: [ReminderItem.pinTag, "周会"], url: URL(string: "https://example.com"))
+        let markdown = item.detailMarkdown(list: makeStore().lists[1],
+                                           children: [ReminderItem(id: "c", listID: "w", title: "发送")])
+        #expect(markdown.contains("工作 / 每周跟进"))
+        #expect(markdown.contains("#周会"))
+        #expect(!markdown.contains(ReminderItem.pinTag))
+        #expect(markdown.contains("- [x] 预览"))
+        #expect(markdown.contains("- [ ] 发送"))
+        #expect(markdown.contains("参会人"))
+        #expect(markdown.contains("https://example.com"))
+    }
+
     @Test func unfiledTasksRemainReachableWithoutInboxNavigation() async throws {
         let store = makeStore()
         let item = ReminderItem(id: "a", listID: "in", title: "没有排期")

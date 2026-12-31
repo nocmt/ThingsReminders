@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import ThingsRemindersCore
 
 struct TaskInspector: View {
@@ -33,6 +34,7 @@ private struct TaskDetail: View {
     @Bindable var state: AppState
     let item: ReminderItem
     @State private var menu: Page?
+    @State private var showingContentActions = false
     @State private var title: String?
     @State private var notes: String?
     @State private var pending: Task<Void, Never>?
@@ -55,45 +57,55 @@ private struct TaskDetail: View {
         VStack(spacing: 0) {
             header
             Divider().opacity(0.6)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .top, spacing: 9) {
-                        IMEAwareTextField(text: Binding(get: { title ?? item.title }, set: {
-                            title = $0
-                            queueSave()
-                        }), placeholder: "无标题", font: .systemFont(ofSize: 19, weight: .semibold),
-                        isEnabled: writable, onSubmit: flush, onCancel: { title = nil }, onEndEditing: flush)
-                            .frame(minHeight: 30)
-                        Button { start(.checklist) } label: {
-                            Image(systemName: "checklist").font(.system(size: 16)).frame(width: 30, height: 30)
-                        }.buttonStyle(.plain).foregroundStyle(.secondary).help("添加检查项").disabled(!writable)
-                    }
-                    if let deadline = item.deadlineDate {
-                        Label("截止 \(deadline.formatted(date: .long, time: .omitted))", systemImage: "flag")
-                            .foregroundStyle(.secondary)
-                    }
-                    if let url = item.url {
-                        Link(url.absoluteString, destination: url).lineLimit(2)
-                    }
-                    if !item.displayTags.isEmpty {
-                        Text(item.displayTags.map { "#\($0)" }.joined(separator: "  ")).foregroundStyle(ThingsTheme.accentBlue)
-                    }
-                    notesEditor
-                    checklist
-                    subtasks
+            ScrollViewReader { reader in
+                ScrollView {
+                    detailContent
                 }
-                .padding(.horizontal, 20).padding(.vertical, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .onChange(of: addition) { _, kind in
+                    if kind != nil { reader.scrollTo("addition", anchor: .center) }
+                }
             }
             Divider().opacity(0.55)
             footer
         }
-        .onChange(of: menu) { _, value in state.isRowPopoverPresented = value != nil }
+        .onChange(of: menu) { _, value in state.isRowPopoverPresented = value != nil || showingContentActions }
+        .onChange(of: showingContentActions) { _, value in state.isRowPopoverPresented = value || menu != nil }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in flush() }
         .onDisappear {
-            if menu != nil { state.isRowPopoverPresented = false }
+            if menu != nil || showingContentActions { state.isRowPopoverPresented = false }
             flush()
         }
+    }
+
+    private var detailContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 9) {
+                IMEAwareTextField(text: Binding(get: { title ?? item.title }, set: {
+                    title = $0
+                    queueSave()
+                }), placeholder: "无标题", font: .systemFont(ofSize: 19, weight: .semibold),
+                isEnabled: writable, onSubmit: flush, onCancel: { title = nil }, onEndEditing: flush)
+                    .frame(minHeight: 30)
+                Button { start(.checklist) } label: {
+                    Image(systemName: "checklist").font(.system(size: 16)).frame(width: 30, height: 30)
+                }.buttonStyle(.plain).foregroundStyle(.secondary).help("添加检查项").disabled(!writable)
+            }
+            if let deadline = item.deadlineDate {
+                Label("截止 \(deadline.formatted(date: .long, time: .omitted))", systemImage: "flag")
+                    .foregroundStyle(.secondary)
+            }
+            if let url = item.url {
+                Link(url.absoluteString, destination: url).lineLimit(2)
+            }
+            if !item.displayTags.isEmpty {
+                Text(item.displayTags.map { "#\($0)" }.joined(separator: "  ")).foregroundStyle(ThingsTheme.accentBlue)
+            }
+            notesEditor
+            checklist
+            subtasks
+        }
+        .padding(.horizontal, 20).padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var header: some View {
@@ -217,21 +229,39 @@ private struct TaskDetail: View {
                     if text.wrappedValue == input { text.wrappedValue = "" }
                 }
             }, onCancel: { addition = nil })
-        }.frame(minHeight: 32)
+        }.frame(minHeight: 32).id("addition")
     }
 
     private var footer: some View {
         HStack(spacing: 8) {
             menuButton(.move, "移动到") {
-                Label(state.list(for: item.listID)?.displayTitle ?? "清单", systemImage: "tray")
+                Label(state.list(for: item.listID)?.qualifiedDisplayTitle ?? "清单", systemImage: "folder")
                     .font(.system(size: 14)).lineLimit(1)
             }
             Spacer(minLength: 0)
             if writable {
                 menuButton(.tags, "标签") { Image(systemName: "tag") }
-                menuButton(.main, "更多操作") { Image(systemName: "ellipsis") }
             } else {
                 Label("只读", systemImage: "lock").foregroundStyle(.secondary)
+            }
+            Button {
+                pending?.cancel()
+                Task {
+                    guard await save(), state.selectedReminderID == item.id else { return }
+                    showingContentActions = true
+                }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 17, weight: .medium))
+                    .frame(width: 34, height: 36).contentShape(Rectangle())
+                    .background(showingContentActions ? Color.secondary.opacity(0.1) : .clear,
+                                in: RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain).help("更多操作").accessibilityLabel("更多操作")
+            .popover(isPresented: $showingContentActions, arrowEdge: .bottom) {
+                TaskContentActions(state: state, item: state.reminder(for: item.id) ?? item,
+                                   writable: writable, dismiss: { showingContentActions = false },
+                                   addSubtask: { start(.subtask) }, addChecklist: { start(.checklist) },
+                                   editTags: { present(.tags) })
             }
         }.padding(.horizontal, 20).frame(height: 50)
     }
@@ -285,5 +315,114 @@ private struct TaskDetail: View {
             }
         }
         return saved
+    }
+}
+
+/// Content actions for a single inspector. Scheduling and moving remain in the header and footer.
+struct TaskContentActions: View {
+    let state: AppState
+    let item: ReminderItem
+    let writable: Bool
+    let dismiss: () -> Void
+    let addSubtask: () -> Void
+    let addChecklist: () -> Void
+    let editTags: () -> Void
+    @State private var hovered: String?
+
+    var body: some View {
+        VStack(spacing: 1) {
+            if writable {
+                action("添加子任务", "arrow.turn.down.right", addSubtask)
+                action("添加检查项", "checklist", addChecklist)
+                action(item.isPinned ? "取消置顶" : "置顶", item.isPinned ? "pin.slash" : "pin") {
+                    Task { await state.toggleTagOnSelected(ReminderItem.pinTag) }
+                }
+                if item.isCompleted {
+                    action("重新打开", "arrow.uturn.backward") { Task { await state.toggleComplete(id: item.id) } }
+                } else {
+                    action("放弃", "xmark.square") { Task { await state.cancelSelected() } }
+                }
+                action("标签", "tag", editTags)
+                Divider().padding(.vertical, 4)
+                action("展开编辑", "square.and.pencil") { state.expandedReminderID = item.id }
+                if item.isSubtask {
+                    action("查看父任务", "arrow.turn.up.left") { state.navigateToParent(of: item.id) }
+                    action("移出为独立任务", "arrow.up.forward.square") { Task { await state.detachSelectedFromParent() } }
+                } else {
+                    action("转换为子清单", "folder.badge.plus") { Task { await state.convertSelectedToProject() } }
+                }
+                action("创建副本", "square.on.square") { Task { await state.duplicateSelected() } }
+            }
+            action("复制任务标题", "doc.on.doc") { copy(item.title) }
+            if let url = item.url {
+                action("复制链接", "link") { copy(url.absoluteString) }
+            }
+            action("导出 Markdown…", "square.and.arrow.up", export)
+            action("打印…", "printer", printTask)
+            if writable {
+                Divider().padding(.vertical, 4)
+                action("删除", "trash", destructive: true) { Task { await state.deleteItem(id: item.id) } }
+            }
+        }
+        .padding(7).frame(width: 200)
+        .background(ThingsTheme.cardBackground)
+        .onExitCommand(perform: dismiss)
+    }
+
+    private func action(_ title: String, _ icon: String, destructive: Bool = false,
+                        _ perform: @escaping () -> Void) -> some View {
+        Button {
+            dismiss()
+            // Give the field editor back to the detail view before opening another control.
+            DispatchQueue.main.async {
+                guard state.selectedReminderID == item.id, state.selectedReminderIDs.count <= 1 else { return }
+                perform()
+            }
+        } label: {
+            HStack(spacing: 11) {
+                Image(systemName: icon).frame(width: 18)
+                Text(title)
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 14))
+            .foregroundStyle(destructive ? ThingsTheme.overdueRed : Color.primary)
+            .padding(.horizontal, 11).frame(height: 34)
+            .background(hovered == title ? Color.secondary.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { over in
+            if over { hovered = title } else if hovered == title { hovered = nil }
+        }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private var markdown: String {
+        item.detailMarkdown(list: state.list(for: item.listID), children: state.directSubtasks(of: item.id))
+    }
+
+    private func export() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        let filename = item.title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        panel.nameFieldStringValue = (filename.isEmpty ? "任务" : String(filename.prefix(64))) + ".md"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try markdown.write(to: url, atomically: true, encoding: .utf8) }
+        catch { state.errorMessage = error.localizedDescription }
+    }
+
+    private func printTask() {
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        let width = max(100, info.paperSize.width - info.leftMargin - info.rightMargin)
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 1))
+        text.isVerticallyResizable = true
+        text.string = markdown
+        text.font = .systemFont(ofSize: 13)
+        text.sizeToFit()
+        info.horizontalPagination = .fit
+        NSPrintOperation(view: text, printInfo: info).run()
     }
 }
