@@ -120,6 +120,7 @@ struct PriorityMatrixView<Editor: View>: View {
                     }
                     .padding(5)
                 }
+                .taskMenus(state: state)
                 .appScrollBarStyle(.slimOverlay)
                 .overlay {
                     if section.open.isEmpty && section.historyCount == 0 {
@@ -228,7 +229,7 @@ struct PriorityMatrixView<Editor: View>: View {
                 }
             }
         }
-        .background(TaskMenuAnchor(state: state, id: item.id))
+        .modifier(TaskMenuAnchor(id: item.id))
         .help(item.title)
     }
 

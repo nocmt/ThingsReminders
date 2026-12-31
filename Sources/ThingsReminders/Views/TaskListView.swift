@@ -149,6 +149,7 @@ struct TaskListView: View {
                         .frame(minHeight: 360, alignment: .top)
                         .appScrollBarStyle(.slimOverlay)
                     }
+                    .taskMenus(state: state)
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
@@ -162,6 +163,7 @@ struct TaskListView: View {
                         .frame(minHeight: 360, alignment: .top)
                         .appScrollBarStyle(.slimOverlay)
                     }
+                    .taskMenus(state: state)
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
                             .strokeBorder(ThingsTheme.accentBlue.opacity(0.65), lineWidth: isCanvasDropTargeted ? 2 : 0)
@@ -1449,11 +1451,7 @@ struct TaskListView: View {
                 state.isRowPopoverPresented = open
             }
         )
-        .background {
-            if !isExpanded {
-                TaskMenuAnchor(state: state, id: item.id)
-            }
-        }
+        .modifier(TaskMenuAnchor(id: item.id))
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(ThingsTheme.accentBlue, lineWidth: isNestDropTarget ? 1.5 : 0)

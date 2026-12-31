@@ -4854,7 +4854,9 @@ public final class AppState {
             }
         }
         if !snapshots.isEmpty {
-            let msg = allHaveTag ? "已移除标签 #\(cleaned)" : "已添加标签 #\(cleaned)"
+            let msg = cleaned == ReminderItem.pinTag
+                ? (allHaveTag ? "已取消置顶" : "已置顶")
+                : (allHaveTag ? "已移除标签 #\(cleaned)" : "已添加标签 #\(cleaned)")
             recordUndo(description: msg, snapshots: snapshots)
             showToast(UndoToast(message: msg, canUndo: true))
         }

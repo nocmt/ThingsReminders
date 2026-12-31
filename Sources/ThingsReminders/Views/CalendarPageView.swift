@@ -337,6 +337,7 @@ struct CalendarPageView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .appScrollBarStyle(.slimOverlay)
                                 }
+                                .taskMenus(state: state)
                                 .onChange(of: state.expandedReminderID) { _, newID in
                                     guard let newID, selectedItems.contains(where: { $0.id == newID }) else { return }
                                     withAnimation(.easeOut(duration: 0.18)) {
