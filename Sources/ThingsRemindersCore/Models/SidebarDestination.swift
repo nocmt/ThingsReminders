@@ -28,9 +28,9 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
         case .calendar: return "日历"
         case .anytime: return "随时"
         case .tagged: return "标签"
-        case .trash: return "回收站"
+        case .trash: return "垃圾桶"
         case .someday: return "某天"
-        case .logbook: return "日志簿"
+        case .logbook: return "已完成"
         }
     }
 
@@ -46,7 +46,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
         case .tagged: return "tag"
         case .trash: return "trash"
         case .someday: return "archivebox.fill"
-        case .logbook: return "checkmark.circle.fill"
+        case .logbook: return "checkmark.square"
         }
     }
 
@@ -76,7 +76,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
         case .calendar: return "这一天暂无待办安排"
         case .anytime: return "暂无可随时处理的事项"
         case .tagged: return "暂无匹配的任务"
-        case .trash: return "回收站为空"
+        case .trash: return "垃圾桶为空"
         case .someday: return "暂无标记为“某天”的事项"
         case .logbook: return "还没有已完成的事项"
         }

@@ -11,7 +11,7 @@ struct TrashView: View {
             if entries.isEmpty {
                 VStack(spacing: 14) {
                     Image(systemName: "trash").font(.system(size: 36, weight: .light)).foregroundStyle(.tertiary)
-                    Text("回收站为空").font(.headline)
+                    Text("垃圾桶为空").font(.headline)
                     Text("在本应用删除的任务会显示在这里").font(.callout).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

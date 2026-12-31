@@ -362,9 +362,9 @@ struct SmartListFilteringTests {
 
         let logSections = state.logbookSections(now: now, calendar: calendar)
         #expect(logSections.count == 2)
-        #expect(logSections[0].title == "今天")
+        #expect(logSections[0].title == "今天，周一")
         #expect(logSections[0].items.map(\.id) == ["r8"])
-        #expect(logSections[1].title == "2026年12月")
+        #expect(logSections[1].title == "2026年12月18日，周五")
         #expect(logSections[1].items.map(\.id) == ["r9"])
     }
 

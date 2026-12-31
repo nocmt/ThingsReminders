@@ -47,7 +47,7 @@ struct Things3ImportSheet: View {
                     Toggle("同时导入已完成/已取消的历史任务", isOn: $includeCompleted)
                         .toggleStyle(.checkbox)
                         .font(.system(size: 12.5))
-                    Text("开启后历史任务会进入日志簿；如果任务较多，建议先仅导入未完成任务。")
+                    Text("开启后历史任务会进入「已完成」；如果任务较多，建议先仅导入未完成任务。")
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
                         .padding(.leading, 20)

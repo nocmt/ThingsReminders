@@ -388,17 +388,13 @@ private struct AppCommands: Commands {
             }
             .disabled(!canRunGlobalShortcuts)
 
-            Button("回收站") {
-                guard canRunGlobalShortcuts else { return }
-                activeState?.selectedDestination = .smart(.trash)
+            ForEach([SmartList.logbook, .trash]) { destination in
+                Button(destination.title) {
+                    guard canRunGlobalShortcuts else { return }
+                    activeState?.selectedDestination = .smart(destination)
+                }
+                .disabled(!canRunGlobalShortcuts)
             }
-            .disabled(!canRunGlobalShortcuts)
-
-            Button("日志簿") {
-                guard canRunGlobalShortcuts else { return }
-                activeState?.selectedDestination = .smart(.logbook)
-            }
-            .disabled(!canRunGlobalShortcuts)
 
             Button("日历") {
                 guard canRunGlobalShortcuts else { return }

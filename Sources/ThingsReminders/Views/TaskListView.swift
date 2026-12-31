@@ -105,7 +105,7 @@ struct TaskListView: View {
 
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
-                headerWithSelectionPopovers(logbookPage: logbookPage, selectedIDs: rowContext.activeSelectedIDs)
+                headerWithSelectionPopovers(selectedIDs: rowContext.activeSelectedIDs)
 
                 if ![SidebarDestination.smart(.calendar), .smart(.matrix), .smart(.logbook), .smart(.trash)].contains(state.selectedDestination) {
                     InlineTaskEntry(state: state)
@@ -279,7 +279,7 @@ struct TaskListView: View {
 
     // MARK: - Header
 
-    private func headerView(logbookPage: LogbookPage?) -> some View {
+    private func headerView() -> some View {
         HStack(spacing: 6) {
             if state.selectedDestination != .smart(.calendar) && state.selectedDestination != .smart(.matrix) {
                 Button {
@@ -312,7 +312,7 @@ struct TaskListView: View {
                     .truncationMode(.tail)
                     .help(state.currentTitle)
                 if case .smart = state.selectedDestination {
-                    smartListStatus(logbookPage: logbookPage)
+                    smartListStatus()
                 }
                 Spacer(minLength: 0)
             }
@@ -332,7 +332,7 @@ struct TaskListView: View {
                 }
             case .smart(let smart):
                 if smart == .calendar { showCompletedToggleButton }
-                refreshButton
+                if smart != .logbook && smart != .trash { refreshButton }
             }
         }
         .padding(.horizontal, 16)
@@ -340,7 +340,7 @@ struct TaskListView: View {
     }
 
     @ViewBuilder
-    private func smartListStatus(logbookPage: LogbookPage?) -> some View {
+    private func smartListStatus() -> some View {
         if case .smart(.today) = state.selectedDestination {
             let overdue = state.overdueCountForToday()
             if overdue > 0 {
@@ -350,17 +350,6 @@ struct TaskListView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(ThingsTheme.overdueRed.opacity(0.11)))
-            }
-        }
-
-        if case .smart(.logbook) = state.selectedDestination, let page = logbookPage {
-            if page.totalCount > 0 {
-                Text(page.hasMore ? "已加载 \(page.displayedCount) / 共 \(page.totalCount) 项" : "共 \(page.totalCount) 项")
-                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.secondary.opacity(0.09)))
             }
         }
     }
@@ -663,72 +652,45 @@ struct TaskListView: View {
                 color: Color(hex: SmartList.logbook.accentColorHex)
             )
         } else {
-            let cal = Calendar.current
-            let sectionDates = page.sections.compactMap(\.date)
-            let groupedEvents = sectionDates.isEmpty ? [:] : state.calendarEventsGroupedByDay(forDays: sectionDates, calendar: cal)
-
-            ForEach(Array(page.sections.enumerated()), id: \.element.id) { index, section in
-                HStack(spacing: 8) {
-                    Text(section.title)
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.primary)
-
-                    Spacer()
-
-                    Text("\(section.items.count)")
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, index == 0 ? 4 : 20)
-                .padding(.bottom, 4)
-
-                Divider()
-                    .opacity(0.4)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 2)
-
-                if let sectionDate = section.date,
-                   let dayEvents = groupedEvents[cal.startOfDay(for: sectionDate)],
-                   !dayEvents.isEmpty {
-                    VStack(spacing: 3) {
-                        ForEach(dayEvents) { event in
-                            CalendarEventRowView(event: event, day: sectionDate, compact: true)
-                        }
+            ForEach(page.sections) { section in
+                let collapsed = state.collapsedCompletionDays.contains(section.id)
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { state.toggleCompletionDay(section) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                            .frame(width: 10)
+                        Text(section.title).font(.system(size: 14.5, weight: .semibold))
+                        Text("\(section.items.count)").font(.system(size: 13).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
+                    .padding(.leading, 3).frame(height: 32)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(section.title)，\(section.items.count) 项")
+                .accessibilityValue(collapsed ? "已折叠" : "已展开")
+                .padding(.top, section.id == page.sections.first?.id ? 0 : 12)
 
-                ForEach(state.displayEntries(for: section.items, includeCompletedChildren: false, allowNesting: false)) { entry in
-                    taskEntryRow(entry, showListName: true, context: context)
+                if !collapsed {
+                    ForEach(state.displayEntries(for: section.items, includeCompletedChildren: false, allowNesting: false)) { entry in
+                        taskEntryRow(entry, showListName: true, context: context)
+                    }
                 }
             }
-
             if page.hasMore {
-                let batch = min(state.logbookPageSize, page.remainingCount)
-                VStack(spacing: 8) {
-                    Text("已显示 \(page.displayedCount) / 共 \(page.totalCount) 项")
-                        .font(.system(size: 11.5).monospacedDigit())
+                Button { state.loadMoreLogbookItems() } label: {
+                    Label("查看更多", systemImage: "chevron.down")
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.secondary)
-                    Button {
-                        state.loadMoreLogbookItems()
-                    } label: {
-                        Text("加载更多（+\(batch)，剩余 \(page.remainingCount) 项）")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(ThingsTheme.accentBlue)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 7)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(ThingsTheme.accentBlue.opacity(0.11))
-                            )
-                    }
-                    .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 20)
-                .padding(.bottom, 12)
+                .buttonStyle(.plain)
+                .help("已显示 \(page.displayedCount) 项，还有 \(page.remainingCount) 项")
+                .padding(.top, 10)
             }
         }
     }
@@ -1277,6 +1239,7 @@ struct TaskListView: View {
             item: item,
             parentList: state.list(for: item.listID),
             showListName: showListName && !isUnfiled,
+            inCompletionHistory: state.selectedDestination == .smart(.logbook),
             isSelected: itemIsSelected,
             isExpanded: isExpanded,
             isNewEntry: state.newEntryID == item.id,
@@ -1501,9 +1464,9 @@ struct TaskListView: View {
     }
 
     // Keep keyboard commands anchored to the header, including in narrow windows.
-    private func headerWithSelectionPopovers(logbookPage: LogbookPage?, selectedIDs: [String]) -> some View {
+    private func headerWithSelectionPopovers(selectedIDs: [String]) -> some View {
         let selected = state.reminder(for: selectedIDs.first)
-        return headerView(logbookPage: logbookPage)
+        return headerView()
             .popover(isPresented: $state.isWhenPopoverForSelectionPresented, arrowEdge: .top) {
                 if let selected {
                     WhenPopoverView(

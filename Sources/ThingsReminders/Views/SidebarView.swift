@@ -7,6 +7,9 @@ struct SidebarView: View {
 
     @Bindable var state: AppState
     @Environment(\.openWindow) private var openWindow
+    @State private var tagsExpanded = true
+    @State private var hoveredDestination: SmartList?
+    @State private var hoveredTag: String?
     @State private var dropTargetedSmartList: SmartList?
     @State private var dropTargetedAreaName: String?
     @State private var dropTargetedProjectID: String?
@@ -74,7 +77,6 @@ struct SidebarView: View {
                     smartRow(.week, selectedDestination: selectedDestination)
                     smartRow(.upcoming, selectedDestination: selectedDestination)
                     smartRow(.anytime, selectedDestination: selectedDestination)
-                    smartRow(.trash, selectedDestination: selectedDestination)
                     Divider()
                         .opacity(0.55)
                         .padding(.horizontal, 10)
@@ -125,23 +127,6 @@ struct SidebarView: View {
                         areaBottomDropZone(lastAreaName: activeAreas.last?.name)
                     }
 
-                    if !state.allKnownTags.isEmpty {
-                        Divider().padding(10)
-                        Text("标签").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 11)
-                        ForEach(state.allKnownTags, id: \.self) { tag in
-                            Button {
-                                state.browseTag(tag)
-                            } label: {
-                                Label(tag, systemImage: "tag")
-                                    .font(.system(size: 14)).lineLimit(1)
-                                    .padding(.horizontal, 12)
-                                    .frame(maxWidth: .infinity, minHeight: 35, alignment: .leading)
-                                    .background(state.selectedDestination == .smart(.tagged) && state.selectedTagFilter == tag
-                                                ? Color.secondary.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                        }
-                    }
                     if archivedTotalCount > 0 {
                         archivedSection(
                             totalCount: archivedTotalCount,
@@ -149,6 +134,10 @@ struct SidebarView: View {
                             collapsedAreaIDs: collapsedAreaIDs
                         )
                     }
+                    tagSection
+                    Divider().opacity(0.55).padding(.vertical, 13)
+                    smartRow(.logbook, selectedDestination: selectedDestination)
+                    smartRow(.trash, selectedDestination: selectedDestination)
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 4)
@@ -159,8 +148,6 @@ struct SidebarView: View {
             .scrollIndicators(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Divider()
-            smartRow(.logbook, selectedDestination: selectedDestination).padding(.horizontal, 9).padding(.vertical, 5)
             if let release = state.bridge.visibleUpdateBannerRelease {
                 HStack(spacing: 6) {
                     Button {
@@ -249,6 +236,75 @@ struct SidebarView: View {
         state.isNewProjectSheetPresented = true
     }
 
+    private var tagSection: some View {
+        let tags = state.allKnownTags
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 0) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.14)) { tagsExpanded.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: tagsExpanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .frame(width: 10)
+                        Text("标签").font(.system(size: 12, weight: .semibold))
+                        Spacer()
+                    }
+                    .frame(height: 30).contentShape(Rectangle())
+                }
+                .accessibilityLabel(tagsExpanded ? "折叠标签" : "展开标签")
+                if !tags.isEmpty {
+                    Button { state.isTagsManagerPresented = true } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 15, weight: .medium))
+                            .frame(width: 32, height: 30).contentShape(Rectangle())
+                    }
+                    .help("管理标签").accessibilityLabel("管理标签")
+                }
+            }
+            .buttonStyle(.plain).foregroundStyle(.secondary)
+            .padding(.trailing, 12)
+            if tagsExpanded {
+                if tags.isEmpty {
+                    Text("在任务描述里输入 #标签，即可在这里跨清单查看任务。")
+                        .font(.system(size: 12.5)).foregroundStyle(.secondary)
+                        .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                        .padding(11).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                } else {
+                    ForEach(tags, id: \.self) { tag in
+                        tagRow(tag)
+                    }
+                }
+            }
+        }
+        .padding(.top, 12)
+    }
+
+    private func tagRow(_ tag: String) -> some View {
+        let selected = state.selectedDestination == .smart(.tagged)
+            && state.selectedTagFilter?.caseInsensitiveCompare(tag) == .orderedSame
+        return Button {
+            state.browseTag(tag)
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "tag").font(.system(size: 14)).frame(width: 18)
+                Text(tag).lineLimit(1).truncationMode(.middle)
+                    .font(.system(size: 14.5, weight: selected ? .semibold : .regular))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).frame(height: 35)
+            .background(selected ? Color.secondary.opacity(0.11) : hoveredTag == tag ? ThingsTheme.hoverRowBackground : .clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help("#" + tag)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .onHover { inside in
+            if inside { hoveredTag = tag }
+            else if hoveredTag == tag { hoveredTag = nil }
+        }
+    }
+
     private func smartRow(_ smart: SmartList, selectedDestination: SidebarDestination) -> some View {
         let isSelected = selectedDestination == .smart(smart)
         let count = state.sidebarBadgeCount(for: smart)
@@ -288,11 +344,11 @@ struct SidebarView: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isDropTarget ? ThingsTheme.accentBlue.opacity(0.14) : (isSelected ? Color.secondary.opacity(0.1) : Color.clear))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isDropTarget ? ThingsTheme.accentBlue.opacity(0.14) : (isSelected ? Color.secondary.opacity(0.11)
+                        : hoveredDestination == smart ? ThingsTheme.hoverRowBackground : Color.clear))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -302,6 +358,10 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .onHover { inside in
+            if inside { hoveredDestination = smart }
+            else if hoveredDestination == smart { hoveredDestination = nil }
+        }
         .dropDestination(for: String.self) { payloads, _ in
             defer { clearDragState() }
             guard acceptsDrop,

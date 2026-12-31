@@ -6,6 +6,7 @@ struct TaskRowView: View {
     let item: ReminderItem
     let parentList: ReminderList?
     let showListName: Bool
+    let inCompletionHistory: Bool
     let isSelected: Bool
     let isExpanded: Bool
     let isDimmed: Bool
@@ -72,6 +73,7 @@ struct TaskRowView: View {
         item: ReminderItem,
         parentList: ReminderList?,
         showListName: Bool,
+        inCompletionHistory: Bool = false,
         isSelected: Bool,
         isExpanded: Bool,
         isNewEntry: Bool,
@@ -114,6 +116,7 @@ struct TaskRowView: View {
         self.item = item
         self.parentList = parentList
         self.showListName = showListName
+        self.inCompletionHistory = inCompletionHistory
         self.isSelected = isSelected
         self.isExpanded = isExpanded
         self.isDimmed = isDimmed
@@ -272,6 +275,14 @@ struct TaskRowView: View {
 
     // MARK: - Collapsed Row
 
+    private func completionSchedule(_ schedule: Date, calendar: Calendar) -> String? {
+        if let date = item.completionDate, calendar.isDate(date, inSameDayAs: schedule) {
+            return item.hasDueTime ? TaskDateFormatter.timeFormatter.string(from: schedule) : nil
+        }
+        let day = TaskDateFormatter.fullDateFormatter.string(from: schedule)
+        return item.hasDueTime ? "\(day) \(TaskDateFormatter.timeFormatter.string(from: schedule))" : day
+    }
+
     private var collapsedRow: some View {
         let effectivePayloadIDs = dragPayloadIDs.isEmpty ? [item.id] : dragPayloadIDs
         let parentColor = parentList.map { Color(hex: $0.colorHex) }
@@ -297,7 +308,7 @@ struct TaskRowView: View {
                 isCompleted: item.isCompleted,
                 isDashed: item.isSomeday,
                 priority: item.priority,
-                accentColor: parentColor ?? ThingsTheme.accentBlue,
+                accentColor: inCompletionHistory ? Color.secondary.opacity(0.35) : parentColor ?? ThingsTheme.accentBlue,
                 size: 16
             ) {
                 if NSEvent.modifierFlags.contains(.option) {
@@ -315,8 +326,12 @@ struct TaskRowView: View {
                 .font(.system(size: 15))
                 .layoutPriority(1)
                 .foregroundStyle(item.isCompleted ? .secondary : .primary)
-                .strikethrough(item.isCompleted, color: .secondary.opacity(0.6))
+                .strikethrough(item.isCompleted && !inCompletionHistory, color: .secondary.opacity(0.6))
                 .lineLimit(1)
+
+            if inCompletionHistory && item.isCanceled {
+                Text("已放弃").font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize()
+            }
 
             if let parentTitle = parentBreadcrumbTitle, !parentTitle.isEmpty {
                 Button {
@@ -339,7 +354,7 @@ struct TaskRowView: View {
                 .help("所属待办：\(parentTitle)")
             }
 
-            if subtaskProgress.total > 0 {
+            if subtaskProgress.total > 0 && !inCompletionHistory {
                 Button {
                     onToggleSubtasksCollapsed?()
                 } label: {
@@ -398,6 +413,7 @@ struct TaskRowView: View {
             }
             .font(.system(size: 11.5))
             .foregroundStyle(.secondary)
+            .opacity(inCompletionHistory ? 0.72 : 1)
             .lineLimit(1)
 
             if let deadlineBadge = TaskDateFormatter.deadlineBadgeText(for: item.deadlineDate, isCompleted: item.isCompleted, context: resolvedDateContext) {
@@ -415,7 +431,13 @@ struct TaskRowView: View {
                 )
             }
 
-            if let badge = TaskDateFormatter.badgeText(for: item, context: resolvedDateContext) {
+            if inCompletionHistory {
+                if let schedule = item.effectiveScheduleDate,
+                   let label = completionSchedule(schedule, calendar: resolvedDateContext.calendar) {
+                    Text(label).font(.system(size: 12).monospacedDigit())
+                        .foregroundStyle(.secondary).opacity(0.72).fixedSize()
+                }
+            } else if let badge = TaskDateFormatter.badgeText(for: item, context: resolvedDateContext) {
                 Text(badge.text)
                     .fixedSize().layoutPriority(2)
                     .font(.system(size: 12, weight: badge.isOverdue ? .medium : .regular).monospacedDigit())

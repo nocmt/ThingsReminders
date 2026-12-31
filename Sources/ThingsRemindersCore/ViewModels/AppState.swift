@@ -209,6 +209,7 @@ public final class AppState {
     }
 
     public static let defaultLogbookPageSize: Int = 50
+    public private(set) var collapsedCompletionDays: Set<String> = []
     public var logbookPageSize: Int = AppState.defaultLogbookPageSize
     public var logbookDisplayLimit: Int = AppState.defaultLogbookPageSize
 
@@ -230,6 +231,7 @@ public final class AppState {
                 preserveSelectionOnNextNavigation = false
                 selectedTagFilter = nil
                 expandedReminderID = nil
+                collapsedCompletionDays.removeAll()
                 logbookDisplayLimit = max(1, logbookPageSize)
             }
         }
@@ -266,6 +268,7 @@ public final class AppState {
     public var selectedTagFilter: String? {
         didSet {
             if oldValue != selectedTagFilter {
+                collapsedCompletionDays.removeAll()
                 logbookDisplayLimit = max(1, logbookPageSize)
             }
         }
@@ -2871,37 +2874,37 @@ public final class AppState {
     ) -> [ReminderSection] {
         guard !completed.isEmpty else { return [] }
 
-        var todayItems: [ReminderItem] = []
-        var yesterdayItems: [ReminderItem] = []
-        var monthBuckets: [Date: [ReminderItem]] = [:]
-
-        for item in completed {
-            let date = item.completionDate ?? .distantPast
-            if calendar.isDate(date, inSameDayAs: now) {
-                todayItems.append(item)
-            } else if calendar.isDateInYesterday(date) {
-                yesterdayItems.append(item)
-            } else if date > Date(timeIntervalSince1970: 0) {
-                let comps = calendar.dateComponents([.year, .month], from: date)
-                let monthKey = calendar.date(from: comps) ?? .distantPast
-                monthBuckets[monthKey, default: []].append(item)
-            } else {
-                monthBuckets[.distantPast, default: []].append(item)
+        let today = calendar.startOfDay(for: now)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today)
+        let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        let buckets = Dictionary(grouping: completed) { item in
+            item.completionDate.map { calendar.startOfDay(for: $0) } ?? .distantPast
+        }
+        return buckets.keys.sorted(by: >).map { day in
+            let items = buckets[day] ?? []
+            guard day != .distantPast else {
+                return ReminderSection(id: "log:unknown", title: "完成日期未知", items: items)
             }
+            let date: String
+            if day == today { date = "今天" }
+            else if day == yesterday { date = "昨天" }
+            else {
+                date = "\(calendar.component(.year, from: day))年\(calendar.component(.month, from: day))月\(calendar.component(.day, from: day))日"
+            }
+            let title = "\(date)，\(weekdays[calendar.component(.weekday, from: day) - 1])"
+            return ReminderSection(id: "log:\(day.timeIntervalSince1970)", title: title, date: day, items: items)
         }
+    }
 
-        var sections: [ReminderSection] = []
-        if !todayItems.isEmpty {
-            sections.append(ReminderSection(id: "log:today", title: "今天", items: todayItems))
+    public func toggleCompletionDay(_ section: ReminderSection) {
+        guard selectedDestination == .smart(.logbook) else { return }
+        if collapsedCompletionDays.remove(section.id) != nil { return }
+        collapsedCompletionDays.insert(section.id)
+        // Hidden rows must not participate in Delete, range selection, or the inspector.
+        if section.items.contains(where: { isSelected($0.id) || expandedReminderID == $0.id }) {
+            expandedReminderID = nil
+            clearSelection()
         }
-        if !yesterdayItems.isEmpty {
-            sections.append(ReminderSection(id: "log:yesterday", title: "昨天", items: yesterdayItems))
-        }
-        for key in monthBuckets.keys.sorted(by: >) {
-            let title = key == .distantPast ? "更早" : Self.yearMonthFormatter.string(from: key)
-            sections.append(ReminderSection(id: "log:\(key.timeIntervalSince1970)", title: title, items: monthBuckets[key] ?? []))
-        }
-        return sections
     }
 
     private func reminders(inListIDs listIDs: Set<String>, includeCompleted: Bool, bucketKey: String) -> [ReminderItem] {
@@ -3086,13 +3089,13 @@ public final class AppState {
         if let cache = cachedAllKnownTags {
             return cache
         }
-        var tags: Set<String> = []
+        var tags: [String: String] = [:]
         for item in currentReminders {
-            for tag in item.displayTags {
-                tags.insert(tag)
+            for tag in item.displayTags where tags[tag.lowercased()] == nil {
+                tags[tag.lowercased()] = tag
             }
         }
-        let sorted = tags.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let sorted = tags.values.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         cachedAllKnownTags = sorted
         return sorted
     }
@@ -3109,7 +3112,7 @@ public final class AppState {
                 applySelectedTagFilter: true,
                 now: now,
                 calendar: calendar
-            ).sections.flatMap(\.items).map(\.id)
+            ).sections.filter { !collapsedCompletionDays.contains($0.id) }.flatMap(\.items).map(\.id)
         }
         switch selectedDestination {
         case .smart(.inbox):
@@ -3231,7 +3234,8 @@ public final class AppState {
         // 1. Smart lists & User lists
         let destinations = SmartList.navigationItems + (trimmed == "某天" ? [.someday] : [])
         for smart in destinations {
-            if trimmed.isEmpty || smart.title.lowercased().contains(trimmed) {
+            let legacyMatch = (smart == .logbook && trimmed == "日志簿") || (smart == .trash && trimmed == "回收站")
+            if trimmed.isEmpty || smart.title.lowercased().contains(trimmed) || legacyMatch {
                 matches.append(
                     .destination(
                         .smart(smart),
@@ -3388,6 +3392,10 @@ public final class AppState {
                 let pageSize = max(1, logbookPageSize)
                 let requiredLimit = ((idx / pageSize) + 1) * pageSize
                 logbookDisplayLimit = max(logbookDisplayLimit, requiredLimit)
+                if !collapsedCompletionDays.isEmpty,
+                   let section = logbookPage().sections.first(where: { $0.items.contains { $0.id == item.id } }) {
+                    collapsedCompletionDays.remove(section.id)
+                }
             }
             selectSingle(id: item.id)
             expandedReminderID = item.id
@@ -3418,7 +3426,9 @@ public final class AppState {
     public var activeSelectedIDs: [String] {
         let ordered = visibleOrderedItemIDs()
         let inView = ordered.filter { selectedReminderIDs.contains($0) }
-        if selectedDestination == .smart(.matrix) { return inView }
+        if selectedDestination == .smart(.matrix) || selectedDestination == .smart(.logbook) || selectedDestination == .smart(.tagged) {
+            return inView
+        }
         if !inView.isEmpty {
             return inView
         }
@@ -3583,7 +3593,9 @@ public final class AppState {
     }
 
     public func allSidebarDestinations() -> [SidebarDestination] {
-        var result: [SidebarDestination] = SmartList.navigationItems.map { .smart($0) }
+        var result: [SidebarDestination] = SmartList.navigationItems
+            .filter { $0 != .logbook && $0 != .trash }
+            .map { .smart($0) }
         for proj in standaloneProjects {
             result.append(.project(proj.id))
         }
@@ -3596,6 +3608,7 @@ public final class AppState {
                 }
             }
         }
+        result.append(contentsOf: [.smart(.logbook), .smart(.trash)])
         return result
     }
 
@@ -4096,7 +4109,7 @@ public final class AppState {
                 return false
             }
         } else if !standalone {
-            guard !Self.reservedAreaNames.contains(clean.lowercased()), clean != "回收站",
+            guard !Self.reservedAreaNames.contains(clean.lowercased()), !["回收站", "垃圾桶", "已完成"].contains(clean),
                   areaGroup(named: clean) == nil, !lists.contains(where: { $0.title.caseInsensitiveCompare(clean) == .orderedSame }) else {
                 errorMessage = "已有同名清单或名称已被系统占用"
                 return false
@@ -5673,7 +5686,7 @@ public final class AppState {
         }
         if let failure { errorMessage = failure }
         guard !snapshots.isEmpty else { return }
-        let message = "已将 \(snapshots.count) 项移到回收站"
+        let message = "已将 \(snapshots.count) 项移到垃圾桶"
         recordUndo(description: message, snapshots: snapshots)
         showToast(UndoToast(message: message, canUndo: true))
     }
