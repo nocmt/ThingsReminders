@@ -33,6 +33,9 @@ struct WorkspaceRail: View {
                 state.selectedDestination = .smart(.focus)
             }
             railButton("搜索 (⌘F)", "magnifyingglass", active: state.isQuickFindPresented) { state.isQuickFindPresented = true }
+            railButton("AI 助手", "sparkles", active: state.isAIAssistantPresented) {
+                state.isAIAssistantPresented = true
+            }
             Spacer(minLength: 8)
             railButton("导出周报", "square.and.arrow.up") { state.isWeeklyExportPresented = true }
             railButton("刷新", "arrow.triangle.2.circlepath") { Task { await state.refresh() } }

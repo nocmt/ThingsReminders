@@ -521,5 +521,8 @@ struct ThingsRemindersApp: App {
         .commands {
             AppCommands(sharedBridge: sharedBridge)
         }
+        Settings {
+            AISettingsView()
+        }
     }
 }

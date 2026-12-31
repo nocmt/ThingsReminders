@@ -67,6 +67,9 @@ struct MainSplitView: View {
         .sheet(isPresented: $state.isQuickEntryPresented) {
             QuickEntrySheet(state: state)
         }
+        .sheet(isPresented: $state.isAIAssistantPresented) {
+            AIAssistantView(state: state)
+        }
         .sheet(isPresented: $state.isTagsManagerPresented) {
             TagsManagerSheet(state: state)
         }

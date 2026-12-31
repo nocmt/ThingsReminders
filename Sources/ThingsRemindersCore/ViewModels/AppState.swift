@@ -280,6 +280,7 @@ public final class AppState {
     public var isQuickNavigation = false
     public var isWeeklyExportPresented = false
     public var isQuickEntryPresented: Bool = false
+    public var isAIAssistantPresented = false
     public var isNewListSheetPresented: Bool = false
     public var areaBeingEdited: AreaGroup?
     public var projectListBeingEdited: ReminderList?
@@ -464,6 +465,7 @@ public final class AppState {
         isQuickFindPresented
             || isWeeklyExportPresented
             || isQuickEntryPresented
+            || isAIAssistantPresented
             || isNewListSheetPresented
             || isNewProjectSheetPresented
             || isThings3ImportPresented
@@ -2468,6 +2470,60 @@ public final class AppState {
     public func setFocusTask(id: String?) {
         focusTaskID = id
         focusTaskTitle = id.flatMap { reminder(for: $0)?.title } ?? ""
+    }
+
+    @discardableResult
+    public func createTasksFromAIPlan(_ planned: [AIPlannedTask], targetListID: String?) async -> Int {
+        guard authState == .fullAccess, !planned.isEmpty else { return 0 }
+        let target = targetListID.flatMap { list(for: $0) }
+            ?? primaryInboxList
+            ?? lists.first(where: { $0.allowsContentModifications })
+        guard let target, target.allowsContentModifications else {
+            errorMessage = RemindersStoreError.listNotModifiable.localizedDescription
+            return 0
+        }
+
+        var snapshots: [UndoSnapshot] = []
+        var createdTaskCount = 0
+        for plannedTask in planned.prefix(50) {
+            let title = plannedTask.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { continue }
+            let draft = ReminderDraft(
+                title: title,
+                listID: target.id,
+                notesBody: plannedTask.notes,
+                tags: plannedTask.tags,
+                dueDate: plannedTask.dueDate,
+                hasDueTime: plannedTask.hasDueTime,
+                priority: plannedTask.priority
+            )
+            do {
+                let parent = try await store.createReminder(draft)
+                reminders.append(parent)
+                snapshots.append(UndoSnapshot(previous: nil, after: parent))
+                createdTaskCount += 1
+                for subtaskTitle in plannedTask.subtasks.prefix(50) {
+                    let clean = subtaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !clean.isEmpty else { continue }
+                    let childDraft = ReminderDraft(
+                        title: clean,
+                        listID: target.id,
+                        parentReminderID: parent.stableLinkID
+                    )
+                    let child = try await store.createReminder(childDraft)
+                    reminders.append(child)
+                    snapshots.append(UndoSnapshot(previous: nil, after: child))
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        if !snapshots.isEmpty {
+            let msg = "AI 创建了 \(createdTaskCount) 个待办任务"
+            recordUndo(description: msg, snapshots: snapshots)
+            showToast(UndoToast(message: msg, canUndo: true))
+        }
+        return createdTaskCount
     }
 
     public func pauseFocus(now: Date = Date()) {
