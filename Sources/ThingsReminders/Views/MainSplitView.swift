@@ -4,7 +4,7 @@ import ThingsRemindersCore
 
 struct MainSplitView: View {
     @Bindable var state: AppState
-    @State private var sidebarWidth: CGFloat = 232
+    @State private var sidebarWidth: CGFloat = 239
     @State private var dragStartWidth: CGFloat?
     @State private var isHoveringDivider = false
     @State private var keyMonitor: KeyboardShortcutMonitor?
@@ -12,17 +12,28 @@ struct MainSplitView: View {
     var body: some View {
         ZStack {
             if state.authState == .fullAccess {
-                HStack(spacing: 0) {
-                    if state.isSidebarVisible {
-                        SidebarView(state: state)
-                            .frame(minWidth: sidebarWidth, idealWidth: sidebarWidth, maxWidth: sidebarWidth, maxHeight: .infinity)
-                            .clipped()
-
-                        resizeHandle
+                GeometryReader { geometry in
+                    let fullPage = state.selectedDestination == .smart(.calendar) || state.selectedDestination == .smart(.matrix)
+                    let showLists = state.isSidebarVisible && !fullPage
+                    let available = geometry.size.width - 63 - (showLists ? sidebarWidth + 1 : 0)
+                    let showDetails = !fullPage && available >= 652 && state.expandedReminderID == nil
+                    HStack(spacing: 0) {
+                        WorkspaceRail(state: state)
+                        Divider().opacity(0.45)
+                        if showLists {
+                            SidebarView(state: state)
+                                .frame(width: sidebarWidth)
+                                .clipped()
+                            resizeHandle
+                        }
+                        TaskListView(state: state)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if showDetails {
+                            Divider().opacity(0.45)
+                            TaskInspector(state: state)
+                                .frame(width: min(500, available - 350, available * 0.555))
+                        }
                     }
-
-                    TaskListView(state: state)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .ignoresSafeArea(.container, edges: .top)
             } else {

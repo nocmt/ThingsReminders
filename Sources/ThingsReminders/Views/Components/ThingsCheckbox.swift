@@ -15,8 +15,11 @@ struct ThingsCheckbox: View {
         if isCompleted {
             return accentColor
         }
-        if priority == .high {
-            return ThingsTheme.overdueRed.opacity(0.85)
+        switch priority {
+        case .high: return ThingsTheme.overdueRed.opacity(0.85)
+        case .medium: return .orange
+        case .low: return ThingsTheme.accentBlue
+        case .none: break
         }
         if isHovered {
             return accentColor.opacity(0.85)

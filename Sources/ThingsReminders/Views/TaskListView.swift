@@ -61,6 +61,8 @@ struct TaskListView: View {
                 daytime: state.todayDaytimeReminders(now: now, calendar: calendar),
                 evening: state.todayEveningReminders(now: now, calendar: calendar)
             )
+        case .smart(.week):
+            return .upcoming(state.weekSections(now: now, calendar: calendar))
         case .smart(.upcoming):
             return .upcoming(state.upcomingSections(now: now, calendar: calendar))
         case .smart(.anytime):
@@ -101,7 +103,13 @@ struct TaskListView: View {
             VStack(spacing: 0) {
                 headerView(logbookPage: logbookPage)
 
-                if !tags.isEmpty || state.selectedTagFilter != nil {
+                if ![SidebarDestination.smart(.calendar), .smart(.matrix), .smart(.logbook)].contains(state.selectedDestination) {
+                    InlineTaskEntry(state: state)
+                        .padding(.horizontal, 19)
+                        .padding(.bottom, 10)
+                }
+
+                if state.selectedTagFilter != nil || (state.selectedDestination == .smart(.matrix) && !tags.isEmpty) {
                     TagFilterBar(tags: tags, selectedTag: $state.selectedTagFilter)
                         .padding(.bottom, 6)
                 }
@@ -141,7 +149,7 @@ struct TaskListView: View {
                                 logbookContentView(page: logbookPage, context: rowContext)
                             }
                         }
-                        .padding(.horizontal, 26)
+                        .padding(.horizontal, 15)
                         .padding(.top, 8)
                         .padding(.bottom, 76)
                         .frame(maxWidth: 880, alignment: .leading)
@@ -154,8 +162,9 @@ struct TaskListView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
                             contentForDestination(resolved: resolved, context: rowContext)
+                            recentHistory(context: rowContext)
                         }
-                        .padding(.horizontal, 26)
+                        .padding(.horizontal, 15)
                         .padding(.top, 8)
                         .padding(.bottom, 76)
                         .frame(maxWidth: 880, alignment: .leading)
@@ -269,11 +278,11 @@ struct TaskListView: View {
 
     private func headerView(logbookPage: LogbookPage?) -> some View {
         let areaGroups = state.areaGroups
-        return HStack(spacing: 12) {
-            if !state.isSidebarVisible {
+        return HStack(spacing: 8) {
+            if state.selectedDestination != .smart(.calendar) && state.selectedDestination != .smart(.matrix) {
                 Button {
                     withAnimation(.easeOut(duration: 0.16)) {
-                        state.isSidebarVisible = true
+                        state.isSidebarVisible.toggle()
                     }
                 } label: {
                     Image(systemName: "sidebar.left")
@@ -283,19 +292,14 @@ struct TaskListView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("显示边栏 (⌘/)")
-                .accessibilityLabel("显示边栏")
-                .padding(.leading, 46)
+                .help("切换清单栏 (⌘/)")
+                .accessibilityLabel("切换清单栏")
             }
 
             switch state.selectedDestination {
-            case .smart(let smart):
-                Image(systemName: smart.systemImage)
-                    .font(.system(size: 23, weight: .semibold))
-                    .foregroundStyle(Color(hex: smart.accentColorHex))
-                    .accessibilityLabel(smart.title)
+            case .smart:
                 Text(state.currentTitle)
-                    .font(.system(size: 24, weight: .bold))
+                    .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(.primary)
             case .area:
                 Image(systemName: "shippingbox")
@@ -303,7 +307,7 @@ struct TaskListView: View {
                     .foregroundStyle(Color(hex: state.currentAccentHex))
                     .accessibilityLabel(state.currentTitle)
                 Text(state.currentTitle)
-                    .font(.system(size: 24, weight: .bold))
+                    .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(.primary)
             case .project(let listID):
                 if let proj = state.projectList(for: listID) {
@@ -348,7 +352,7 @@ struct TaskListView: View {
                     }
                 } else {
                     Text(state.currentTitle)
-                        .font(.system(size: 24, weight: .bold))
+                        .font(.system(size: 19, weight: .bold))
                 }
             }
 
@@ -591,9 +595,8 @@ struct TaskListView: View {
             .buttonStyle(.plain)
             .help("刷新 Apple 提醒事项 (⌥⌘R)")
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 28)
-        .padding(.bottom, 12)
+        .padding(.horizontal, 18)
+        .frame(height: 58)
     }
 
     // MARK: - Row Context Hoisting
@@ -647,6 +650,30 @@ struct TaskListView: View {
         )
     }
 
+    @ViewBuilder private func recentHistory(context: TaskRowContext) -> some View {
+        let history = state.recentHistory(now: context.dateContext.now, calendar: context.dateContext.calendar)
+        if !history.isEmpty {
+            Button {
+                state.showsRecentHistory.toggle()
+                if !state.showsRecentHistory && history.contains(where: { $0.id == state.selectedReminderID }) {
+                    state.clearSelection()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: state.showsRecentHistory ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                    Text(history.contains(where: \.isCanceled) ? "已完成与已放弃" : "已完成").fontWeight(.semibold)
+                    Text("\(history.count)").foregroundStyle(.secondary)
+                }.font(.system(size: 14)).padding(.top, 13).padding(.bottom, 5)
+            }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
+            if state.showsRecentHistory {
+                ForEach(state.displayEntries(for: history, includeCompletedChildren: true, allowNesting: false)) { entry in
+                    taskEntryRow(entry, showListName: true, context: context)
+                }
+            }
+        }
+    }
+
     // MARK: - Content Routing
 
     @ViewBuilder
@@ -660,7 +687,7 @@ struct TaskListView: View {
             let todayEvents = state.visibleCalendarEvents(onDay: context.dateContext.now, calendar: context.dateContext.calendar)
             let daytime = rawDaytime.filter(state.matchesTagFilter)
             let evening = rawEvening.filter(state.matchesTagFilter)
-            if todayEvents.isEmpty && daytime.isEmpty && evening.isEmpty {
+            if todayEvents.isEmpty && daytime.isEmpty && evening.isEmpty && state.recentHistory().isEmpty {
                 emptyState(icon: SmartList.today.systemImage, message: SmartList.today.emptyMessage, color: Color(hex: SmartList.today.accentColorHex))
             } else {
                 if !todayEvents.isEmpty {
@@ -705,7 +732,11 @@ struct TaskListView: View {
             let sections = rawSections
                 .map { ReminderSection(id: $0.id, title: $0.title, subtitle: $0.subtitle, accentHex: $0.accentHex, listID: $0.listID, date: $0.date, items: $0.items.filter(state.matchesTagFilter)) }
                 .filter { !$0.items.isEmpty }
-            sectionedTaskList(sections, showListName: true, icon: SmartList.upcoming.systemImage, emptyMessage: SmartList.upcoming.emptyMessage, color: Color(hex: SmartList.upcoming.accentColorHex), context: context)
+            let kind: SmartList = state.selectedDestination == .smart(.week) ? .week : .upcoming
+            if !sections.isEmpty || state.recentHistory().isEmpty {
+                sectionedTaskList(sections, showListName: true, icon: kind.systemImage, emptyMessage: kind.emptyMessage,
+                                  color: Color(hex: kind.accentColorHex), context: context)
+            }
 
         case .calendar, .matrix:
             EmptyView()
@@ -1311,7 +1342,7 @@ struct TaskListView: View {
                     .padding(.vertical, 3)
                 }
 
-                ForEach(state.displayEntries(for: section.items, includeCompletedChildren: false)) { entry in
+                ForEach(state.displayEntries(for: section.items, includeCompletedChildren: false, allowNesting: state.selectedDestination != .smart(.week))) { entry in
                     taskEntryRow(entry, showListName: showListName, context: context)
                 }
             }
@@ -1548,7 +1579,7 @@ struct TaskListView: View {
                 .foregroundStyle(.secondary)
             if state.selectedDestination != .smart(.logbook) {
                 Button("新建待办事项") {
-                    Task { await state.createNewTaskInCurrentContext() }
+                    Task { await state.requestTaskEntry() }
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12.5, weight: .medium))
@@ -1567,7 +1598,7 @@ struct TaskListView: View {
             Divider().background(ThingsTheme.hairline)
             HStack(spacing: 2) {
                 toolbarButton(icon: "plus", title: "新建待办", shortcut: "⌘N") {
-                    Task { await state.createNewTaskInCurrentContext() }
+                    Task { await state.requestTaskEntry() }
                 }
 
                 Spacer()
@@ -1575,7 +1606,7 @@ struct TaskListView: View {
                 let selected = state.reminder(for: selectedIDs.first)
 
                 if selectedIDs.count > 1 {
-                    Text("已选 \(selectedIDs.count) 项")
+                    Text("\(selectedIDs.count)")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(ThingsTheme.accentBlue)
                         .padding(.horizontal, 8)
@@ -1656,7 +1687,7 @@ struct TaskListView: View {
                     Task { await state.deleteSelected() }
                 }
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 9)
             .frame(height: 44)
             .background(ThingsTheme.toolbarBackground)
         }
@@ -1673,17 +1704,17 @@ struct TaskListView: View {
             HStack(spacing: 5) {
                 Image(systemName: icon)
                     .font(.system(size: 13, weight: .medium))
-                Text(title)
-                    .font(.system(size: 12))
+                if title == "新建待办" { Text("新建").font(.system(size: 13)) }
             }
             .foregroundStyle(disabled ? Color.secondary.opacity(0.42) : Color.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 7)
+            .frame(minHeight: 34)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
         .help("\(title) (\(shortcut))")
+        .accessibilityLabel(title)
     }
 
     // MARK: - Undo Toast

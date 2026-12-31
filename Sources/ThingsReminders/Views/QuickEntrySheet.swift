@@ -87,7 +87,7 @@ struct QuickEntrySheet: View {
                 } else {
                     initialTarget = "inbox"
                 }
-            case .smart(.today):
+            case .smart(.today), .smart(.week):
                 initialTarget = "inbox"
                 initialIncludeDate = true
                 initialDueDate = today

@@ -3,6 +3,7 @@ import Foundation
 public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
     case inbox
     case today
+    case week
     case upcoming
     case anytime
     case someday
@@ -15,6 +16,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
     public var title: String {
         switch self {
         case .inbox: return "收件箱"
+        case .week: return "最近7天"
         case .today: return "今天"
         case .upcoming: return "计划"
         case .matrix: return "四象限"
@@ -28,7 +30,8 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
     public var systemImage: String {
         switch self {
         case .inbox: return "tray.fill"
-        case .today: return "star.fill"
+        case .week: return "calendar.badge.clock"
+        case .today: return "calendar"
         case .upcoming: return "calendar"
         case .matrix: return "square.grid.2x2.fill"
         case .calendar: return "calendar.day.timeline.left"
@@ -41,6 +44,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
     public var accentColorHex: String {
         switch self {
         case .inbox: return "#2D8CFF"
+        case .week: return "#4C74F5"
         case .today: return "#F5B700"
         case .upcoming: return "#EB4D3D"
         case .matrix: return "#5075EB"
@@ -54,6 +58,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
     public var emptyMessage: String {
         switch self {
         case .inbox: return "收件箱已清空"
+        case .week: return "最近7天没有安排"
         case .today: return "今天没有待办事项"
         case .upcoming: return "未来暂无计划事项"
         case .matrix: return "暂无待办事项"

@@ -246,7 +246,7 @@ final class KeyboardShortcutMonitor {
 
         // 3. Space -> New to-do in current context
         if keyCode == 49 && mods.isEmpty {
-            Task { await state.createNewTaskInCurrentContext() }
+            Task { await state.requestTaskEntry() }
             return nil
         }
 

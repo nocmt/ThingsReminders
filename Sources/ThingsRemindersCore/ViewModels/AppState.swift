@@ -2288,7 +2288,7 @@ public final class AppState {
             }
             return moved > 0
 
-        case .calendar, .matrix:
+        case .week, .calendar, .matrix:
             return false
         }
     }
@@ -2572,6 +2572,57 @@ public final class AppState {
             }
         }
         return count
+    }
+
+    public var showsRecentHistory = true
+    public var inlineEntryRequest: UUID?
+
+    public func requestTaskEntry() async {
+        switch selectedDestination {
+        case .smart(.calendar), .smart(.matrix), .smart(.logbook):
+            await createNewTaskInCurrentContext()
+        default:
+            if expandedReminderID != nil { saveAndCloseExpandedCard() }
+            inlineEntryRequest = UUID()
+        }
+    }
+
+    public func weekSections(now: Date = Date(), calendar: Calendar = .current) -> [ReminderSection] {
+        let today = calendar.startOfDay(for: now)
+        let inactive = inactiveListIDs
+        guard let end = calendar.date(byAdding: .day, value: 7, to: today) else { return [] }
+        var groups: [Date: [ReminderItem]] = [:]
+        for item in openReminders where !inactive.contains(item.listID) && !item.isSomeday && !item.isCanceled {
+            guard let date = item.effectiveScheduleDate, date >= today, date < end else { continue }
+            groups[calendar.startOfDay(for: date), default: []].append(item)
+        }
+        return groups.keys.sorted().map { day in
+            let month = calendar.component(.month, from: day)
+            let dayNumber = calendar.component(.day, from: day)
+            return ReminderSection(id: "week-\(day.timeIntervalSince1970)",
+                title: day == today ? "今天" : "\(month)月\(dayNumber)日",
+                date: day, items: groups[day, default: []].sorted {
+                    if $0.isPinned != $1.isPinned { return $0.isPinned }
+                    return Self.chronologicalSort($0, $1)
+                })
+        }
+    }
+
+    public func recentHistory(now: Date = Date(), calendar: Calendar = .current) -> [ReminderItem] {
+        guard selectedDestination == .smart(.today) || selectedDestination == .smart(.week) else { return [] }
+        let start = calendar.startOfDay(for: now)
+        let days = selectedDestination == .smart(.today) ? 1 : 7
+        guard let end = calendar.date(byAdding: .day, value: days, to: start) else { return [] }
+        let inactive = inactiveListIDs
+        return sortedCompletedReminders.filter { item in
+            guard !inactive.contains(item.listID), matchesTagFilter(item),
+                  let date = item.completionDate else { return false }
+            return date >= start && date < end
+        }
+    }
+
+    private func visibleHistoryIDs(now: Date, calendar: Calendar) -> [String] {
+        showsRecentHistory ? recentHistory(now: now, calendar: calendar).map(\.id) : []
     }
 
     public func upcomingSections(now: Date = Date(), calendar: Calendar = .current) -> [ReminderSection] {
@@ -2922,7 +2973,7 @@ public final class AppState {
 
     public func sidebarBadgeCount(for smartList: SmartList, now: Date = Date(), calendar: Calendar = .current) -> Int {
         switch smartList {
-        case .calendar, .matrix, .logbook:
+        case .week, .calendar, .matrix, .logbook:
             return 0
         case .inbox, .today, .upcoming, .anytime, .someday:
             guard let snapshot = sidebarCountsForCurrentDay(now: now, calendar: calendar) else {
@@ -2934,7 +2985,7 @@ public final class AppState {
             case .upcoming: return snapshot.upcoming
             case .anytime: return snapshot.anytime
             case .someday: return snapshot.someday
-            case .calendar, .matrix, .logbook: return 0
+            case .week, .calendar, .matrix, .logbook: return 0
             }
         }
     }
@@ -2981,6 +3032,8 @@ public final class AppState {
             return todayDaytimeReminders(now: now, calendar: calendar) + todayEveningReminders(now: now, calendar: calendar)
         case .smart(.upcoming):
             return upcomingSections(now: now, calendar: calendar).flatMap(\.items)
+        case .smart(.week):
+            return weekSections(now: now, calendar: calendar).flatMap(\.items)
         case .smart(.matrix):
             return matrixSections(applyFilter: false).flatMap(\.visibleItems)
         case .smart(.calendar):
@@ -3062,6 +3115,7 @@ public final class AppState {
             let evening = todayEveningReminders(now: now, calendar: calendar).filter(matchesTagFilter)
             return displayEntries(for: daytime, includeCompletedChildren: false).map(\.id)
                 + displayEntries(for: evening, includeCompletedChildren: false).map(\.id)
+                + visibleHistoryIDs(now: now, calendar: calendar)
         case .smart(.upcoming):
             return upcomingSections(now: now, calendar: calendar)
                 .flatMap { section in
@@ -3077,6 +3131,9 @@ public final class AppState {
         case .smart(.someday):
             let items = somedayReminders().filter(matchesTagFilter)
             return displayEntries(for: items, includeCompletedChildren: false).map(\.id)
+        case .smart(.week):
+            return weekSections(now: now, calendar: calendar).flatMap(\.items).filter(matchesTagFilter).map(\.id)
+                + visibleHistoryIDs(now: now, calendar: calendar)
         case .smart(.matrix):
             return matrixSections().flatMap(\.visibleItems).map(\.id)
         case .smart(.calendar):
@@ -5078,7 +5135,7 @@ public final class AppState {
         case .smart(.calendar):
             await rescheduleTasks(ids: targets, toDay: calendarSelectedDate, calendar: calendar)
 
-        case .smart(.matrix), .smart(.logbook):
+        case .smart(.week), .smart(.matrix), .smart(.logbook):
             return
         }
         copiedReminderIDs = []
@@ -5115,6 +5172,8 @@ public final class AppState {
             targetListID = await ensureDirectList(forArea: areaName)?.id
         case .project(let listID):
             targetListID = listID
+        case .smart(.week):
+            dueDate = calendar.startOfDay(for: now)
         case .smart(.inbox), .smart(.matrix):
             break
         }
@@ -5153,6 +5212,64 @@ public final class AppState {
 
     // MARK: - Mutations
 
+    /// Write only after Return. Preserve the typed text on errors for retry.
+    public func addInlineTask(_ raw: String, recognize: Bool = true,
+                              now: Date = Date(), calendar: Calendar = .current) async -> Bool {
+        let title = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard authState == .fullAccess, !title.isEmpty else { return false }
+        let destination = selectedDestination
+        var draft = ReminderDraft(title: title, listID: primaryInboxList?.id)
+        if let tag = selectedTagFilter { draft.tags = [tag] }
+        switch destination {
+        case .smart(.today), .smart(.week): draft.dueDate = calendar.startOfDay(for: now)
+        case .smart(.upcoming): draft.dueDate = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
+        case .smart(.someday): draft.tags.append("某天")
+        case .smart(.anytime): draft.tags.append("anytime")
+        case .smart(.calendar): draft.dueDate = calendar.startOfDay(for: calendarSelectedDate)
+        case .area(let area):
+            guard let list = await ensureDirectList(forArea: area) else { return false }
+            draft.listID = list.id
+        case .project(let id): draft.listID = id
+        default: break
+        }
+        if let id = draft.listID, list(for: id)?.allowsContentModifications == false {
+            errorMessage = RemindersStoreError.listNotModifiable.localizedDescription
+            return false
+        }
+        if recognize { draft.recognizeSchedule(now: now, calendar: calendar) }
+        do {
+            let item = try await store.createReminder(draft)
+            reminders.insert(item, at: 0)
+            if selectedDestination == destination && visibleOrderedItemIDs(now: now, calendar: calendar).contains(item.id) {
+                selectSingle(id: item.id)
+            }
+            errorMessage = nil
+            let message = "已添加「\(item.title)」"
+            recordUndo(description: message, snapshots: [UndoSnapshot(previous: nil, after: item)])
+            showToast(UndoToast(message: message, canUndo: true))
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Merge the edited fields onto the current task, keeping schedule and priority changes.
+    @discardableResult
+    public func editTaskText(id: String, title: String? = nil, notes: String? = nil,
+                             checklist: [ChecklistItem]? = nil) async -> Bool {
+        guard authState == .fullAccess, var updated = reminder(for: id),
+              list(for: updated.listID)?.allowsContentModifications == true else { return false }
+        let before = updated
+        if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { updated.title = title }
+        if let notes { updated.notesBody = notes.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let checklist { updated.checklist = checklist }
+        guard before != updated else { return true }
+        guard await saveItemResult(updated) else { return false }
+        recordUndo(description: "编辑任务", snapshots: [UndoSnapshot(previous: before, after: reminder(for: id) ?? updated)])
+        return true
+    }
+
     public func createNewTaskInCurrentContext() async {
         guard authState == .fullAccess else { return }
         let cal = Calendar.current
@@ -5167,7 +5284,7 @@ public final class AppState {
             return
         case .smart(.inbox):
             break
-        case .smart(.today):
+        case .smart(.today), .smart(.week):
             dueDate = cal.startOfDay(for: now)
         case .smart(.upcoming):
             dueDate = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now))

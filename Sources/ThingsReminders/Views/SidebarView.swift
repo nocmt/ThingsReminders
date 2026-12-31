@@ -31,68 +31,47 @@ struct SidebarView: View {
         let archivedTotalCount = state.archivedTotalCount
 
         VStack(spacing: 0) {
-            // Fixed top strip leaving space for macOS traffic lights above the ScrollView
-            // so ScrollView rendering and hit-testing align 1:1 with zero safe-area offset.
-            HStack(spacing: 4) {
-                Spacer()
-                Button {
-                    openWindow(id: "main", value: WindowOpenRequest(destination: state.selectedDestination))
-                } label: {
-                    Image(systemName: "macwindow.badge.plus")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 22)
-                        .contentShape(Rectangle())
+            if !activeAreas.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(activeAreas) { area in
+                            Button {
+                                state.selectedDestination = .area(area.name)
+                            } label: {
+                                VStack(spacing: 5) {
+                                    Image(systemName: "folder").font(.system(size: 15))
+                                        .frame(width: 30, height: 30)
+                                        .foregroundStyle(Color(hex: "#4C74F5"))
+                                        .background(Color(hex: "#4C74F5").opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                                    Text(area.name).lineLimit(1).font(.system(size: 12))
+                                }
+                                .frame(width: 55, height: 59)
+                                .contentShape(Rectangle())
+                            }.buttonStyle(.plain).help(area.name)
+                        }
+                    }.padding(.horizontal, 10)
                 }
-                .buttonStyle(.plain)
-                .help("新建窗口 (⌃⌘N)")
-                .accessibilityLabel("新建窗口")
-
-                Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        state.isSidebarVisible = false
-                    }
-                } label: {
-                    Image(systemName: "sidebar.left")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("隐藏边栏 (⌘/)")
-                .accessibilityLabel("隐藏边栏")
+                .frame(height: 74)
+                Divider().padding(.horizontal, 12)
+            } else {
+                Color.clear.frame(height: 34)
             }
-            .padding(.trailing, 10)
-            .frame(height: 38)
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 2) {
-                    // Top: Inbox
-                    smartRow(.inbox, selectedDestination: selectedDestination)
-
-                    Color.clear.frame(height: 12)
-
-                    // Middle: Today, Upcoming, Anytime, Someday, Calendar
                     smartRow(.today, selectedDestination: selectedDestination)
+                    smartRow(.week, selectedDestination: selectedDestination)
+                    smartRow(.inbox, selectedDestination: selectedDestination)
                     smartRow(.upcoming, selectedDestination: selectedDestination)
                     smartRow(.anytime, selectedDestination: selectedDestination)
                     smartRow(.someday, selectedDestination: selectedDestination)
-                    smartRow(.calendar, selectedDestination: selectedDestination)
-                    smartRow(.matrix, selectedDestination: selectedDestination)
-
-                    Color.clear.frame(height: 12)
-
-                    // Logbook
-                    smartRow(.logbook, selectedDestination: selectedDestination)
-
                     Divider()
                         .opacity(0.55)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 12)
 
                     HStack {
-                        Text("分区与项目")
+                        Text("清单")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.secondary)
                         Spacer()
@@ -130,6 +109,22 @@ struct SidebarView: View {
                         areaBottomDropZone(lastAreaName: activeAreas.last?.name)
                     }
 
+                    if !state.allKnownTags.isEmpty {
+                        Divider().padding(10)
+                        Text("标签").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 11)
+                        ForEach(state.allKnownTags, id: \.self) { tag in
+                            Button {
+                                state.selectedDestination = state.bestDestination(forTag: tag)
+                                state.selectedTagFilter = tag
+                            } label: {
+                                Label(tag, systemImage: "tag")
+                                    .font(.system(size: 14)).lineLimit(1)
+                                    .padding(.horizontal, 12)
+                                    .frame(maxWidth: .infinity, minHeight: 35, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    }
                     if archivedTotalCount > 0 {
                         archivedSection(
                             totalCount: archivedTotalCount,
@@ -147,6 +142,8 @@ struct SidebarView: View {
             .scrollIndicators(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            Divider()
+            smartRow(.logbook, selectedDestination: selectedDestination).padding(.horizontal, 9).padding(.vertical, 5)
             if let release = state.bridge.visibleUpdateBannerRelease {
                 HStack(spacing: 6) {
                     Button {
@@ -180,7 +177,7 @@ struct SidebarView: View {
                     .accessibilityLabel("关闭更新提示")
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.vertical, 8)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(ThingsTheme.accentBlue.opacity(0.11))
@@ -231,7 +228,7 @@ struct SidebarView: View {
             .padding(.horizontal, 14)
             .frame(height: 44)
         }
-        .background(ThingsTheme.sidebarBackground)
+        .background(ThingsTheme.canvasBackground)
         .onHover { _ in
             if NSEvent.pressedMouseButtons == 0 && (
                 state.bridge.activeDragKind != nil
@@ -288,19 +285,19 @@ struct SidebarView: View {
         let count = state.sidebarBadgeCount(for: smart)
         let overdue = smart == .today ? state.overdueCountForToday() : 0
         let isDropTarget = dropTargetedSmartList == smart
-        let acceptsDrop = (smart != .calendar && smart != .matrix)
+        let acceptsDrop = (smart != .calendar && smart != .matrix && smart != .week)
 
         return Button {
             state.selectedDestination = .smart(smart)
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: smart.systemImage)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(Color(hex: smart.accentColorHex))
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Color.primary)
                     .frame(width: 18)
 
                 Text(smart.title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .font(.system(size: 14.5, weight: isSelected ? .semibold : .regular))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
@@ -322,11 +319,11 @@ struct SidebarView: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isDropTarget ? ThingsTheme.accentBlue.opacity(0.14) : (isSelected ? ThingsTheme.sidebarSelectedBackground : Color.clear))
+                    .fill(isDropTarget ? ThingsTheme.accentBlue.opacity(0.14) : (isSelected ? Color.secondary.opacity(0.1) : Color.clear))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -456,7 +453,7 @@ struct SidebarView: View {
                     .frame(width: 18)
 
                 Text(area.name)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 14.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -497,7 +494,7 @@ struct SidebarView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isContentDropTarget ? ThingsTheme.accentBlue.opacity(0.14) : (isSelected ? ThingsTheme.sidebarSelectedBackground : Color.clear))
+                .fill(isContentDropTarget ? ThingsTheme.accentBlue.opacity(0.14) : (isSelected ? Color.secondary.opacity(0.1) : Color.clear))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -712,7 +709,7 @@ struct SidebarView: View {
             .frame(width: 18)
 
             Text(proj.displayTitle)
-                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                .font(.system(size: 14.5, weight: isSelected ? .semibold : .regular))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -732,7 +729,7 @@ struct SidebarView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isContentDropTarget ? ThingsTheme.accentBlue.opacity(0.14) : (isSelected ? ThingsTheme.sidebarSelectedBackground : Color.clear))
+                .fill(isContentDropTarget ? ThingsTheme.accentBlue.opacity(0.14) : (isSelected ? Color.secondary.opacity(0.1) : Color.clear))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -960,7 +957,7 @@ struct SidebarView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isContentDropTarget ? ThingsTheme.accentBlue.opacity(0.14) : (isSelected ? ThingsTheme.sidebarSelectedBackground : Color.clear))
+                .fill(isContentDropTarget ? ThingsTheme.accentBlue.opacity(0.14) : (isSelected ? Color.secondary.opacity(0.1) : Color.clear))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -1220,7 +1217,7 @@ struct SidebarView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isSelected ? ThingsTheme.sidebarSelectedBackground : Color.clear)
+                .fill(isSelected ? Color.secondary.opacity(0.1) : Color.clear)
         )
         .contextMenu {
             if area.allowsContentModifications {
@@ -1297,7 +1294,7 @@ struct SidebarView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isSelected ? ThingsTheme.sidebarSelectedBackground : Color.clear)
+                .fill(isSelected ? Color.secondary.opacity(0.1) : Color.clear)
         )
         .contentShape(Rectangle())
         .onTapGesture {

@@ -3,6 +3,57 @@ import SwiftUI
 import ThingsRemindersCore
 
 private final class NotesNSTextView: NSTextView {
+    var slashCommands = false
+    var onChecklist: (() -> Void)?
+    var onSubtask: (() -> Void)?
+    var onTags: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        let range = selectedRange()
+        guard slashCommands, isEditable, !hasMarkedText(), event.characters == "/",
+              event.modifierFlags.intersection([.control, .command, .option]).isEmpty,
+              range.length == 0, range.location != NSNotFound,
+              (string as NSString).lineRange(for: range).location == range.location else {
+            super.keyDown(with: event)
+            return
+        }
+
+        let menu = NSMenu()
+        func add(_ title: String, _ icon: String, _ value: String) {
+            let entry = menu.addItem(withTitle: title, action: #selector(useCommand(_:)), keyEquivalent: "")
+            entry.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+            entry.representedObject = value
+            entry.target = self
+        }
+        add("一级标题", "1.square", "# ")
+        add("二级标题", "2.square", "## ")
+        add("三级标题", "3.square", "### ")
+        menu.addItem(.separator())
+        add("无序列表", "list.bullet", "- ")
+        add("有序列表", "list.number", "1. ")
+        if onChecklist != nil { add("检查项", "checkmark.square", "checklist") }
+        add("引用", "quote.opening", "> ")
+        add("水平分割线", "minus", "---\n")
+        if onSubtask != nil || onTags != nil { menu.addItem(.separator()) }
+        if onSubtask != nil { add("子任务", "list.bullet.indent", "subtask") }
+        if onTags != nil { add("标签", "tag", "tags") }
+        let rect = firstRect(forCharacterRange: range, actualRange: nil)
+        if !menu.popUp(positioning: nil, at: NSPoint(x: rect.minX, y: rect.minY - 4), in: nil) {
+            // A dismissed menu must still allow literal paths starting with "/".
+            insertText("/", replacementRange: range)
+        }
+    }
+
+    @objc private func useCommand(_ sender: NSMenuItem) {
+        guard let command = sender.representedObject as? String else { return }
+        switch command {
+        case "checklist": onChecklist?()
+        case "subtask": onSubtask?()
+        case "tags": onTags?()
+        default: insertText(command, replacementRange: selectedRange())
+        }
+    }
+
     override func paste(_ sender: Any?) {
         // Always paste plain text so pasted URLs/Markdown keep consistent styling.
         pasteAsPlainText(sender)
@@ -14,6 +65,12 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
     var font: NSFont = .systemFont(ofSize: 12.5)
     var minHeight: CGFloat = 42
     var maxHeight: CGFloat = 140
+    var slashCommands = false
+    var onChecklist: (() -> Void)?
+    var onSubtask: (() -> Void)?
+    var onTags: (() -> Void)?
+    var onEndEditing: (() -> Void)?
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -33,7 +90,8 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
         scrollView.scrollerInsets = NSEdgeInsets(top: 2, left: 0, bottom: 2, right: 0)
 
         let textView = NotesNSTextView()
-        textView.isEditable = true
+        textView.isEditable = isEnabled
+        textView.slashCommands = slashCommands
         textView.isSelectable = true
         textView.isRichText = false
         textView.allowsUndo = true
@@ -71,6 +129,10 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? NotesNSTextView else { return }
+        textView.isEditable = isEnabled
+        textView.onChecklist = onChecklist
+        textView.onSubtask = onSubtask
+        textView.onTags = onTags
         if textView.font != font {
             textView.font = font
         }
@@ -147,6 +209,7 @@ struct LinkAwareNotesEditor: NSViewRepresentable {
                 parent.text = updated
             }
             applyLinkHighlighting(to: textView)
+            parent.onEndEditing?()
         }
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {

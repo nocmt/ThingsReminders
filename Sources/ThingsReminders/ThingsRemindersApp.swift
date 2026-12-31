@@ -120,7 +120,7 @@ private struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("新建待办事项") {
                 guard canRunGlobalShortcuts, let state = activeState else { return }
-                Task { await state.createNewTaskInCurrentContext() }
+                Task { await state.requestTaskEntry() }
             }
             .keyboardShortcut("n", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)
@@ -581,7 +581,7 @@ struct ThingsRemindersApp: App {
         } defaultValue: {
             WindowOpenRequest(destination: .smart(.today))
         }
-        .defaultSize(width: 980, height: 680)
+        .defaultSize(width: 1125, height: 768)
         .windowStyle(.hiddenTitleBar)
         .commands {
             AppCommands(sharedBridge: sharedBridge)

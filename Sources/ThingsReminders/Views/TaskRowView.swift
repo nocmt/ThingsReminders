@@ -276,10 +276,16 @@ struct TaskRowView: View {
         let effectivePayloadIDs = dragPayloadIDs.isEmpty ? [item.id] : dragPayloadIDs
         let parentColor = parentList.map { Color(hex: $0.colorHex) }
         let displayTags = item.displayTags
+        let listBadge = HStack(spacing: 5) {
+            if showListName, let parentList {
+                Text(parentList.displayTitle)
+                Circle().fill(parentColor ?? .secondary).frame(width: 6, height: 6)
+            }
+        }
         let hasNotes = item.notesBody.contains(where: { !$0.isWhitespace })
         let resolvedDateContext = dateContext ?? TaskDateFormatter.DateContext()
         let effectiveIndent = CGFloat(min(2, max(0, nestingDepth))) * 24
-        return HStack(spacing: 10) {
+        return HStack(spacing: 7) {
             if nestingDepth > 0 {
                 Rectangle()
                     .fill(ThingsTheme.hairline)
@@ -301,18 +307,13 @@ struct TaskRowView: View {
                 }
             }
 
-            if item.priority != .none && !item.isCompleted {
-                Text(item.priority.symbolText)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(item.priority == .high ? ThingsTheme.overdueRed : (item.priority == .medium ? Color.orange : ThingsTheme.accentBlue))
-            }
-
             if item.isPinned {
                 Image(systemName: "pin.fill").foregroundStyle(ThingsTheme.accentBlue).font(.system(size: 12))
             }
 
             Text(item.title.isEmpty ? "无标题待办" : item.title)
-                .font(.system(size: 13.5, weight: .regular))
+                .font(.system(size: 15))
+                .layoutPriority(1)
                 .foregroundStyle(item.isCompleted ? .secondary : .primary)
                 .strikethrough(item.isCompleted, color: .secondary.opacity(0.6))
                 .lineLimit(1)
@@ -338,44 +339,6 @@ struct TaskRowView: View {
                 .help("所属待办：\(parentTitle)")
             }
 
-            if showListName, let parentList, let parentColor {
-                if parentList.isProjectList {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .stroke(parentColor, lineWidth: 1.3)
-                            .frame(width: 7, height: 7)
-                        Text(parentList.displayTitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(Capsule().fill(Color.secondary.opacity(0.08)))
-                    .help(parentList.title)
-                } else {
-                    HStack(spacing: 4) {
-                        Image(systemName: "shippingbox")
-                            .font(.system(size: 8.5))
-                            .foregroundStyle(parentColor)
-                        Text(parentList.title)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(Capsule().fill(Color.secondary.opacity(0.08)))
-                }
-            }
-
-            if hasNotes {
-                Image(systemName: "doc.text")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.tertiary)
-                    .help("包含备注")
-            }
-
             if subtaskProgress.total > 0 {
                 Button {
                     onToggleSubtasksCollapsed?()
@@ -397,17 +360,6 @@ struct TaskRowView: View {
                 .help(isSubtasksCollapsed ? "展开子待办" : "折叠子待办")
             }
 
-            if !item.checklist.isEmpty {
-                let progress = item.checklistProgress
-                HStack(spacing: 2) {
-                    Image(systemName: "checklist")
-                        .font(.system(size: 10))
-                    Text("\(progress.completed)/\(progress.total)")
-                        .font(.system(size: 10.5).monospacedDigit())
-                }
-                .foregroundStyle(.tertiary)
-            }
-
             if let rule = item.recurrenceRule {
                 Image(systemName: "repeat")
                     .font(.system(size: 10))
@@ -427,25 +379,26 @@ struct TaskRowView: View {
                 .help(url.absoluteString)
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
 
-            if !displayTags.isEmpty {
-                HStack(spacing: 4) {
-                    ForEach(displayTags.prefix(2), id: \.self) { tag in
-                        Text("#\(tag)")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.secondary.opacity(0.10)))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 7) {
+                    if hasNotes { Image(systemName: "doc.text") }
+                    if !item.checklist.isEmpty {
+                        let progress = item.checklistProgress
+                        Label("\(progress.completed)/\(progress.total)", systemImage: "checklist")
                     }
-                    if displayTags.count > 2 {
-                        Text("+\(displayTags.count - 2)")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
+                    if let first = displayTags.first {
+                        Text("#\(first)").foregroundStyle(ThingsTheme.accentBlue)
                     }
-                }
+                    listBadge
+                }.fixedSize()
+                listBadge.fixedSize()
+                Color.clear.frame(width: 0)
             }
+            .font(.system(size: 11.5))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
 
             if let deadlineBadge = TaskDateFormatter.deadlineBadgeText(for: item.deadlineDate, isCompleted: item.isCompleted, context: resolvedDateContext) {
                 HStack(spacing: 3) {
@@ -464,15 +417,20 @@ struct TaskRowView: View {
 
             if let badge = TaskDateFormatter.badgeText(for: item, context: resolvedDateContext) {
                 Text(badge.text)
-                    .font(.system(size: 11.5, weight: badge.isOverdue ? .medium : .regular).monospacedDigit())
+                    .fixedSize().layoutPriority(2)
+                    .font(.system(size: 12, weight: badge.isOverdue ? .medium : .regular).monospacedDigit())
                     .foregroundStyle(badgeColor(isOverdue: badge.isOverdue, isEvening: badge.isEvening))
             }
         }
         .padding(.horizontal, 12)
-        .frame(height: 35)
+        .lineLimit(1)
+        .frame(height: 42)
+        .overlay(alignment: .bottom) {
+            Divider().opacity(0.35).padding(.leading, 40).padding(.trailing, 8)
+        }
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isSelected ? ThingsTheme.selectedRowBackground : (isHovered ? ThingsTheme.hoverRowBackground : Color.clear))
+                .fill(isSelected ? Color.secondary.opacity(0.10) : (isHovered ? ThingsTheme.hoverRowBackground : Color.clear))
         )
         .contentShape(Rectangle())
         .onHover { hovering in
@@ -585,10 +543,9 @@ struct TaskRowView: View {
                     .fill(parentList.map { Color(hex: $0.colorHex) } ?? ThingsTheme.accentBlue)
                     .frame(width: 7, height: 7)
                 if item.isPinned {
-                Image(systemName: "pin.fill").foregroundStyle(ThingsTheme.accentBlue).font(.system(size: 12))
-            }
-
-            Text(item.title.isEmpty ? "无标题待办" : item.title)
+                    Image(systemName: "pin.fill").foregroundStyle(ThingsTheme.accentBlue).font(.system(size: 12))
+                }
+                Text(item.title.isEmpty ? "无标题待办" : item.title)
                     .font(.system(size: 12.5, weight: .medium))
                     .lineLimit(1)
             }
