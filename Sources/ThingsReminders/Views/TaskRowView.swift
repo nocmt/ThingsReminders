@@ -624,7 +624,7 @@ struct TaskRowView: View {
                         .allowsHitTesting(false)
                 }
                 LinkAwareNotesEditor(
-                    text: $draft.notesBody,
+                    text: Binding(get: { draft.notesBody }, set: { draft.editNotes($0) }),
                     font: .systemFont(ofSize: 12.5),
                     minHeight: 42,
                     maxHeight: 140
@@ -905,9 +905,9 @@ struct TaskRowView: View {
                         }
                     }
 
-                    ForEach(draft.tags, id: \.self) { tag in
+                    ForEach(draft.displayTags, id: \.self) { tag in
                         metadataChip(icon: "tag", text: tag, tint: ThingsTheme.accentBlue) {
-                            draft.tags.removeAll { $0 == tag }
+                            draft.removeTag(tag)
                         }
                     }
 
@@ -1189,7 +1189,7 @@ struct TaskRowView: View {
                             let selected = draft.tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
                             Button {
                                 if selected {
-                                    draft.tags.removeAll { $0.caseInsensitiveCompare(tag) == .orderedSame }
+                                    draft.removeTag(tag)
                                 } else {
                                     draft.tags.append(tag)
                                 }
@@ -1229,7 +1229,7 @@ struct TaskRowView: View {
             || draft.isSomeday
             || draft.recurrence != .none
             || draft.priority != .none
-            || !draft.tags.isEmpty
+            || !draft.displayTags.isEmpty
             || draft.url != nil
     }
 
@@ -1370,7 +1370,7 @@ struct TaskRowView: View {
 }
 
 /// Simple wrapping layout for metadata chips.
-private struct FlowChipsView<Content: View>: View {
+struct FlowChipsView<Content: View>: View {
     let spacing: CGFloat
     @ViewBuilder let content: Content
 

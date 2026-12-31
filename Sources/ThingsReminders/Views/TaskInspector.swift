@@ -37,6 +37,7 @@ private struct TaskDetail: View {
     @State private var showingContentActions = false
     @State private var title: String?
     @State private var notes: String?
+    @State private var lastSavedNotes: String?
     @State private var pending: Task<Void, Never>?
     @State private var addition: Addition?
     @State private var checklistTitle = ""
@@ -98,7 +99,31 @@ private struct TaskDetail: View {
                 Link(url.absoluteString, destination: url).lineLimit(2)
             }
             if !item.displayTags.isEmpty {
-                Text(item.displayTags.map { "#\($0)" }.joined(separator: "  ")).foregroundStyle(ThingsTheme.accentBlue)
+                FlowChipsView(spacing: 6) {
+                    ForEach(item.displayTags, id: \.self) { tag in
+                        HStack(spacing: 1) {
+                            Text("#" + tag).lineLimit(1).truncationMode(.middle)
+                                .frame(maxWidth: 170, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+                            if writable {
+                                Button {
+                                    pending?.cancel()
+                                    Task { await save(removingTag: tag) }
+                                } label: {
+                                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                                        .frame(width: 26, height: 28).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help("从此任务移除 #\(tag)")
+                                .accessibilityLabel("移除标签 \(tag)")
+                            }
+                        }
+                        .font(.system(size: 13))
+                        .foregroundStyle(ThingsTheme.accentBlue)
+                        .padding(.leading, 10).padding(.trailing, writable ? 0 : 10)
+                        .frame(minHeight: 28)
+                        .background(ThingsTheme.accentBlue.opacity(0.10), in: Capsule())
+                    }
+                }
             }
             notesEditor
             checklist
@@ -339,16 +364,20 @@ private struct TaskDetail: View {
     }
 
     @discardableResult
-    private func save(checklist: [ChecklistItem]? = nil, keepEditing: Bool = false) async -> Bool {
+    private func save(checklist: [ChecklistItem]? = nil, keepEditing: Bool = false,
+                      removingTag: String? = nil) async -> Bool {
         let editedTitle = title
         let editedNotes = notes
-        guard editedTitle != nil || editedNotes != nil || checklist != nil else { return true }
-        let saved = await state.editTaskText(id: item.id, title: editedTitle, notes: editedNotes, checklist: checklist)
+        guard editedTitle != nil || editedNotes != nil || checklist != nil || removingTag != nil else { return true }
+        let saved = await state.editTaskText(id: item.id, title: editedTitle, notes: editedNotes,
+                                             checklist: checklist, previousNotes: lastSavedNotes, removingTag: removingTag)
         if saved {
             if title == editedTitle { title = nil }
-            if notes == editedNotes && (!keepEditing || editedNotes == state.reminder(for: item.id)?.notesBody) {
-                notes = nil
-            }
+            // EventKit moves tag-only lines out of the notes body. Retain the saved
+            // editor text while typing so backspacing that line removes its tags too.
+            let retainBuffer = keepEditing && editedNotes != state.reminder(for: item.id)?.notesBody
+            lastSavedNotes = retainBuffer ? editedNotes : nil
+            if notes == editedNotes && !retainBuffer { notes = nil }
         }
         return saved
     }

@@ -4952,8 +4952,7 @@ public final class AppState {
         for var item in items {
             let previous = item
             if allHaveTag {
-                item.tags.removeAll { $0.caseInsensitiveCompare(cleaned) == .orderedSame }
-                item.notesBody = NotesCodec.removingTag(cleaned, fromBody: item.notesBody)
+                item.removeTag(cleaned)
             } else if !item.tags.contains(where: { $0.caseInsensitiveCompare(cleaned) == .orderedSame }) {
                 item.tags.append(cleaned)
             }
@@ -5007,8 +5006,7 @@ public final class AppState {
         var snapshots: [UndoSnapshot] = []
         for var item in affected {
             let previous = item
-            item.tags.removeAll { $0.caseInsensitiveCompare(tag) == .orderedSame }
-            item.notesBody = NotesCodec.removingTag(tag, fromBody: item.notesBody)
+            item.removeTag(tag)
             if await saveItemResult(item) {
                 snapshots.append(UndoSnapshot(previous: previous, after: reminder(for: item.id) ?? item))
             }
@@ -5358,16 +5356,24 @@ public final class AppState {
     /// Merge the edited fields onto the current task, keeping schedule and priority changes.
     @discardableResult
     public func editTaskText(id: String, title: String? = nil, notes: String? = nil,
-                             checklist: [ChecklistItem]? = nil) async -> Bool {
+                             checklist: [ChecklistItem]? = nil, previousNotes: String? = nil,
+                             removingTag: String? = nil) async -> Bool {
         guard authState == .fullAccess, var updated = reminder(for: id),
               list(for: updated.listID)?.allowsContentModifications == true else { return false }
         let before = updated
         if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { updated.title = title }
-        if let notes { updated.notesBody = notes.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let notes {
+            updated.editNotes(notes.trimmingCharacters(in: .whitespacesAndNewlines), previousText: previousNotes)
+        }
+        if let removingTag, !ReminderItem.internalTagNames.contains(removingTag.lowercased()) {
+            updated.removeTag(removingTag)
+        }
         if let checklist { updated.checklist = checklist }
         guard before != updated else { return true }
         guard await saveItemResult(updated) else { return false }
-        recordUndo(description: "编辑任务", snapshots: [UndoSnapshot(previous: before, after: reminder(for: id) ?? updated)])
+        let description = removingTag.map { "已移除标签 #\($0)" } ?? "编辑任务"
+        recordUndo(description: description, snapshots: [UndoSnapshot(previous: before, after: reminder(for: id) ?? updated)])
+        if removingTag != nil { showToast(UndoToast(message: description, canUndo: true)) }
         return true
     }
 

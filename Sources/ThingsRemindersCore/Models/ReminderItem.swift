@@ -356,6 +356,23 @@ public struct ReminderItem: Identifiable, Hashable, Sendable {
         tags.filter { !Self.internalTagNames.contains($0.lowercased()) }
     }
 
+    /// Inline tags and the separate tag line share the same storage in Reminders.
+    /// Only drop tags that disappeared from the editor, keeping unrelated metadata.
+    public mutating func editNotes(_ text: String, previousText: String? = nil) {
+        let previous = previousText ?? notesBody
+        notesBody = text
+        guard previous.contains("#") || text.contains("#") else { return }
+        let old = Set(NotesCodec.parse(previous).tags.map { $0.lowercased() })
+        let current = NotesCodec.parse(text).tags
+        let removed = old.subtracting(current.map { $0.lowercased() }).subtracting(Self.internalTagNames)
+        tags = NotesCodec.normalizeTags(tags.filter { !removed.contains($0.lowercased()) } + current)
+    }
+
+    public mutating func removeTag(_ tag: String) {
+        tags.removeAll { $0.caseInsensitiveCompare(tag) == .orderedSame }
+        notesBody = NotesCodec.removingTag(tag, fromBody: notesBody)
+    }
+
     public func isOverdue(now: Date = Date(), calendar: Calendar = .current) -> Bool {
         guard !isCompleted, let schedule = effectiveScheduleDate else { return false }
         let startOfToday = calendar.startOfDay(for: now)

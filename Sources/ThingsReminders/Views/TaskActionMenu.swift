@@ -378,7 +378,7 @@ struct TaskActionMenu: View {
             ScrollView {
                 LazyVStack {
                     ForEach(matches, id: \.self) { name in
-                        action(name, item.displayTags.contains(name) ? "checkmark" : "tag") {
+                        action(name, item.displayTags.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) ? "checkmark" : "tag") {
                             close()
                             Task { await state.toggleTagOnSelected(name) }
                         }
