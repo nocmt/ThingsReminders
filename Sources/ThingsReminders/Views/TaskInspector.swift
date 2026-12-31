@@ -808,6 +808,9 @@ struct TaskContentActions: View {
                 action(item.isPinned ? "取消置顶" : "置顶", item.isPinned ? "pin.slash" : "pin") {
                     Task { await state.toggleTagOnSelected(ReminderItem.pinTag) }
                 }
+                action("开始番茄专注", "timer") {
+                    state.startFocus(taskID: item.id, mode: .pomodoro)
+                }
                 if item.isCompleted {
                     action("重新打开", "arrow.uturn.backward") { Task { await state.toggleComplete(id: item.id) } }
                 } else {

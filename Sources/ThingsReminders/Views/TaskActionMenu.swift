@@ -108,7 +108,7 @@ private final class TaskMenuPresenter: NSObject, NSPopoverDelegate {
 }
 
 struct TaskActionMenu: View {
-    enum Page: String { case main, date, clock, move, tags, priority, more }
+    enum Page: String { case main, date, clock, move, tags, priority, focus, more }
     @Bindable var state: AppState
     let id: String
     var initialPage: Page = .main
@@ -179,6 +179,7 @@ struct TaskActionMenu: View {
             }
             submenu("移动到", "folder", .move)
             submenu("标签", "tag", .tags)
+            submenu("开始专注", "timer", .focus)
             Divider().padding(.vertical, 3)
             action("创建副本", "square.on.square") { close(); Task { await state.duplicateSelected() } }
             if !item.isCompleted {
@@ -204,6 +205,15 @@ struct TaskActionMenu: View {
             priorities(item)
         case .tags:
             tags(item)
+        case .focus:
+            action("开始番茄专注", "timer") {
+                close()
+                state.startFocus(taskID: id, mode: .pomodoro)
+            }
+            action("开始正计时", "stopwatch") {
+                close()
+                state.startFocus(taskID: id, mode: .stopwatch)
+            }
         case .move:
             MovePopoverView(state: state, ids: ids, onDismiss: close)
         case .more:

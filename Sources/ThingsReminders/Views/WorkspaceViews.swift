@@ -8,7 +8,7 @@ struct WorkspaceRail: View {
     @State private var hovered: String?
 
     private func isList(_ destination: SidebarDestination) -> Bool {
-        destination != .smart(.calendar) && destination != .smart(.matrix)
+        destination != .smart(.calendar) && destination != .smart(.matrix) && destination != .smart(.focus)
     }
 
     var body: some View {
@@ -28,6 +28,9 @@ struct WorkspaceRail: View {
             }
             railButton("四象限", "square.grid.2x2.fill", active: state.selectedDestination == .smart(.matrix)) {
                 state.selectedDestination = .smart(.matrix)
+            }
+            railButton("番茄专注", "timer", active: state.selectedDestination == .smart(.focus)) {
+                state.selectedDestination = .smart(.focus)
             }
             railButton("搜索 (⌘F)", "magnifyingglass", active: state.isQuickFindPresented) { state.isQuickFindPresented = true }
             Spacer(minLength: 8)

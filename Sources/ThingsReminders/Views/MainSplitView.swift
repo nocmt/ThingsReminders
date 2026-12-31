@@ -13,7 +13,9 @@ struct MainSplitView: View {
         ZStack {
             if state.authState == .fullAccess {
                 GeometryReader { geometry in
-                    let fullPage = state.selectedDestination == .smart(.calendar) || state.selectedDestination == .smart(.matrix)
+                    let fullPage = state.selectedDestination == .smart(.calendar)
+                        || state.selectedDestination == .smart(.matrix)
+                        || state.selectedDestination == .smart(.focus)
                     let showLists = state.isSidebarVisible && !fullPage
                     let available = geometry.size.width - 63 - (showLists ? sidebarWidth + 1 : 0)
                     let showDetails = !fullPage && state.selectedDestination != .smart(.trash) && available >= 652 && state.expandedReminderID == nil
@@ -26,8 +28,13 @@ struct MainSplitView: View {
                                 .clipped()
                             resizeHandle
                         }
-                        TaskListView(state: state)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if state.selectedDestination == .smart(.focus) {
+                            FocusPageView(state: state)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            TaskListView(state: state)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
                         if showDetails {
                             Divider().opacity(0.45)
                             TaskInspector(state: state)

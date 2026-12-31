@@ -90,6 +90,8 @@ struct TaskListView: View {
             return .matrix(state.matrixSections(applyFilter: false))
         case .smart(.calendar):
             return .calendar
+        case .smart(.focus):
+            return .calendar
         }
     }
 

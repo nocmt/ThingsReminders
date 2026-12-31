@@ -296,6 +296,14 @@ public final class AppState {
     public var isThings3ImportPresented: Bool = false
     public var newProjectAreaName: String?
     public var isSidebarVisible: Bool = true
+    public var focusMode: FocusTimerMode = .pomodoro
+    public var focusTaskID: String?
+    public var focusTaskTitle: String = ""
+    public var focusSessionStartedAt: Date?
+    public var focusStartedAt: Date?
+    public var focusAccumulated: TimeInterval = 0
+    public var focusIsRunning = false
+    public var focusSessions: [FocusSession] = []
     public var checklistAddTrigger: UUID?
     public var subtaskAddTrigger: UUID?
     public var commitExpandedTrigger: UUID?
@@ -324,6 +332,7 @@ public final class AppState {
     }
 
     private let store: RemindersStoreProtocol
+    private let focusStore: FocusSessionStore
     private nonisolated(unsafe) let storeForDeinit: RemindersStoreProtocol
     private let observerTokenBox = ObserverTokenBox()
 
@@ -488,10 +497,12 @@ public final class AppState {
     public init(
         store: RemindersStoreProtocol,
         initialDestination: SidebarDestination = .smart(.today),
-        bridge: SharedAppBridge? = nil
+        bridge: SharedAppBridge? = nil,
+        focusStore: FocusSessionStore = .shared
     ) {
         self.store = store
         self.storeForDeinit = store
+        self.focusStore = focusStore
         self.bridge = bridge ?? SharedAppBridge()
         if self.bridge.hasLoadedSnapshot {
             self.lists = self.bridge.cachedLists
@@ -505,6 +516,7 @@ public final class AppState {
         }
         self.selectedDestination = initialDestination
         self.authState = store.authorizationState()
+        self.focusSessions = (try? focusStore.load()) ?? []
         if self.authState != .fullAccess {
             self.bridge.updateTodayBadgeCount(0)
         } else if self.bridge.hasLoadedSnapshot {
@@ -2293,7 +2305,7 @@ public final class AppState {
             }
             return moved > 0
 
-        case .all, .tagged, .trash, .week, .calendar, .matrix, .abandoned:
+        case .all, .tagged, .trash, .week, .calendar, .matrix, .focus, .abandoned:
             return false
         }
     }
@@ -2428,6 +2440,101 @@ public final class AppState {
         case .area: return "此清单暂无分组或任务"
         case .project: return "此清单暂无任务"
         }
+    }
+
+    // MARK: - Focus Timer
+
+    public func startFocus(taskID: String, mode: FocusTimerMode, now: Date = Date()) {
+        if focusTaskID != nil || focusIsRunning {
+            finishFocus(now: now)
+        }
+        focusTaskID = taskID
+        focusTaskTitle = reminder(for: taskID)?.title ?? "未命名任务"
+        focusMode = mode
+        focusSessionStartedAt = now
+        focusStartedAt = now
+        focusAccumulated = 0
+        focusIsRunning = true
+        selectedDestination = .smart(.focus)
+    }
+
+    public func setFocusTask(id: String?) {
+        focusTaskID = id
+        focusTaskTitle = id.flatMap { reminder(for: $0)?.title } ?? ""
+    }
+
+    public func pauseFocus(now: Date = Date()) {
+        guard focusIsRunning else { return }
+        if let startedAt = focusStartedAt {
+            focusAccumulated += max(0, now.timeIntervalSince(startedAt))
+        }
+        focusStartedAt = nil
+        focusIsRunning = false
+    }
+
+    public func resumeFocus(now: Date = Date()) {
+        guard !focusIsRunning, focusTaskID != nil else { return }
+        focusStartedAt = now
+        focusIsRunning = true
+    }
+
+    public func finishFocus(now: Date = Date(), completed: Bool? = nil) {
+        let elapsed = focusElapsed(at: now)
+        if elapsed >= 1, let taskID = focusTaskID {
+            let wasCompleted = completed ?? (focusMode == .pomodoro && elapsed >= focusMode.defaultDuration)
+            let session = FocusSession(
+                taskID: taskID,
+                taskTitle: focusTaskTitle,
+                mode: focusMode,
+                startedAt: focusSessionStartedAt ?? now.addingTimeInterval(-elapsed),
+                endedAt: now,
+                duration: elapsed,
+                completed: wasCompleted
+            )
+            focusSessions.append(session)
+            do {
+                focusSessions = try focusStore.append(session)
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        focusTaskID = nil
+        focusTaskTitle = ""
+        focusSessionStartedAt = nil
+        focusStartedAt = nil
+        focusAccumulated = 0
+        focusIsRunning = false
+    }
+
+    public func cancelFocus() {
+        focusTaskID = nil
+        focusTaskTitle = ""
+        focusSessionStartedAt = nil
+        focusStartedAt = nil
+        focusAccumulated = 0
+        focusIsRunning = false
+    }
+
+    public func focusElapsed(at now: Date = Date()) -> TimeInterval {
+        let current = focusIsRunning ? max(0, now.timeIntervalSince(focusStartedAt ?? now)) : 0
+        return max(0, focusAccumulated + current)
+    }
+
+    public func focusTodaySummary(now: Date = Date(), calendar: Calendar = .current) -> (pomodoroCount: Int, duration: TimeInterval) {
+        let todays = focusSessions.filter { calendar.isDate($0.endedAt, inSameDayAs: now) }
+        return (
+            todays.filter { $0.mode == .pomodoro && $0.completed }.count,
+            todays.reduce(0) { $0 + $1.duration }
+        )
+    }
+
+    public var focusTotalPomodoroCount: Int {
+        focusSessions.filter { $0.mode == .pomodoro && $0.completed }.count
+    }
+
+    public var focusTotalDuration: TimeInterval {
+        focusSessions.reduce(0) { $0 + $1.duration }
     }
 
     public func reminder(for id: String?) -> ReminderItem? {
@@ -2593,7 +2700,7 @@ public final class AppState {
     public func requestTaskEntry() async {
         switch selectedDestination {
         case .smart(.trash): return
-        case .smart(.calendar), .smart(.matrix), .smart(.logbook), .smart(.abandoned):
+        case .smart(.calendar), .smart(.matrix), .smart(.focus), .smart(.logbook), .smart(.abandoned):
             await createNewTaskInCurrentContext()
         default:
             if expandedReminderID != nil { saveAndCloseExpandedCard() }
@@ -3005,7 +3112,7 @@ public final class AppState {
         switch smartList {
         case .trash: return bridge.trashEntries.count
         case .all: return allReminders().count
-        case .tagged, .week, .calendar, .matrix, .logbook:
+        case .tagged, .week, .calendar, .matrix, .focus, .logbook:
             return 0
         case .abandoned:
             return sortedAbandonedReminders.count
@@ -3019,7 +3126,7 @@ public final class AppState {
             case .upcoming: return snapshot.upcoming
             case .anytime: return snapshot.anytime
             case .someday: return snapshot.someday
-            case .all, .tagged, .trash, .week, .calendar, .matrix, .logbook, .abandoned: return 0
+            case .all, .tagged, .trash, .week, .calendar, .matrix, .focus, .logbook, .abandoned: return 0
             }
         }
     }
@@ -3074,6 +3181,8 @@ public final class AppState {
             return matrixSections(applyFilter: false).flatMap(\.visibleItems)
         case .smart(.calendar):
             return reminders(onDay: calendarSelectedDate, includeCompleted: showCompletedInUserList, calendar: calendar)
+        case .smart(.focus):
+            return []
         case .smart(.anytime):
             return anytimeSections(now: now, calendar: calendar).flatMap(\.items)
         case .smart(.someday):
@@ -3183,6 +3292,8 @@ public final class AppState {
         case .smart(.calendar):
             let items = reminders(onDay: calendarSelectedDate, includeCompleted: showCompletedInUserList, calendar: calendar).filter(matchesTagFilter)
             return displayEntries(for: items, includeCompletedChildren: showCompletedInUserList).map(\.id)
+        case .smart(.focus):
+            return []
         case .area(let areaName):
             let grouped = visibleGroups(in: areaName).flatMap { group in
                 let items = projectTasks(for: group.id, includeCompleted: showCompletedInUserList).filter(matchesTagFilter)
@@ -3638,7 +3749,7 @@ public final class AppState {
 
     public func allSidebarDestinations() -> [SidebarDestination] {
         var result: [SidebarDestination] = SmartList.navigationItems
-            .filter { $0 != .logbook && $0 != .abandoned && $0 != .trash }
+            .filter { $0 != .focus && $0 != .logbook && $0 != .abandoned && $0 != .trash }
             .map { .smart($0) }
         for proj in standaloneProjects {
             result.append(.project(proj.id))
@@ -5247,7 +5358,7 @@ public final class AppState {
         case .smart(.calendar):
             await rescheduleTasks(ids: targets, toDay: calendarSelectedDate, calendar: calendar)
 
-        case .smart(.all), .smart(.tagged), .smart(.trash), .smart(.week), .smart(.matrix), .smart(.logbook), .smart(.abandoned):
+        case .smart(.all), .smart(.tagged), .smart(.trash), .smart(.week), .smart(.matrix), .smart(.focus), .smart(.logbook), .smart(.abandoned):
             return
         }
         copiedReminderIDs = []
@@ -5287,7 +5398,7 @@ public final class AppState {
             targetListID = listID
         case .smart(.week):
             dueDate = calendar.startOfDay(for: now)
-        case .smart(.all), .smart(.tagged), .smart(.inbox), .smart(.matrix):
+        case .smart(.all), .smart(.tagged), .smart(.inbox), .smart(.matrix), .smart(.focus):
             break
         }
         if let filter = selectedTagFilter, !tags.contains(where: { $0.caseInsensitiveCompare(filter) == .orderedSame }) {
@@ -5449,7 +5560,7 @@ public final class AppState {
         var tags: [String] = []
 
         switch selectedDestination {
-        case .smart(.matrix):
+        case .smart(.matrix), .smart(.focus):
             isQuickEntryPresented = true
             return
         case .smart(.all), .smart(.inbox), .smart(.tagged):
