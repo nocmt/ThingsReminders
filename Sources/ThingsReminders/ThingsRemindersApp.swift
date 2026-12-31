@@ -69,17 +69,6 @@ private struct AppCommands: Commands {
         canRunGlobalShortcuts && !(activeState?.activeSelectedIDs.isEmpty ?? true)
     }
 
-    private func openSelectionPopover(in state: AppState, _ configure: @escaping @MainActor (AppState) -> Void) {
-        if state.isBottomToolbarVisible {
-            configure(state)
-        } else {
-            state.isBottomToolbarVisible = true
-            DispatchQueue.main.async {
-                configure(state)
-            }
-        }
-    }
-
     private var updateMenuItemTitle: String {
         if let release = sharedBridge.updateState.availableRelease {
             return "发现新版本 v\(release.version)…"
@@ -305,14 +294,14 @@ private struct AppCommands: Commands {
 
             Button("编辑标签…") {
                 guard canActOnSelection, let state = activeState else { return }
-                openSelectionPopover(in: state) { $0.isTagsPopoverForSelectionPresented = true }
+                state.isTagsPopoverForSelectionPresented = true
             }
             .keyboardShortcut("t", modifiers: [.command, .shift])
             .disabled(!canActOnSelection)
 
             Button("移动到列表…") {
                 guard canActOnSelection, let state = activeState else { return }
-                openSelectionPopover(in: state) { $0.isMovePopoverForSelectionPresented = true }
+                state.isMovePopoverForSelectionPresented = true
             }
             .keyboardShortcut("m", modifiers: [.command, .shift])
             .disabled(!canActOnSelection)
@@ -337,22 +326,18 @@ private struct AppCommands: Commands {
         CommandMenu("时间") {
             Button("安排时间…") {
                 guard canActOnSelection, let state = activeState else { return }
-                openSelectionPopover(in: state) {
-                    $0.focusDeadlineInWhenPopover = false
-                    $0.focusRecurrenceInWhenPopover = false
-                    $0.isWhenPopoverForSelectionPresented = true
-                }
+                state.focusDeadlineInWhenPopover = false
+                state.focusRecurrenceInWhenPopover = false
+                state.isWhenPopoverForSelectionPresented = true
             }
             .keyboardShortcut("s", modifiers: .command)
             .disabled(!canActOnSelection)
 
             Button("截止日期…") {
                 guard canActOnSelection, let state = activeState else { return }
-                openSelectionPopover(in: state) {
-                    $0.focusRecurrenceInWhenPopover = false
-                    $0.focusDeadlineInWhenPopover = true
-                    $0.isWhenPopoverForSelectionPresented = true
-                }
+                state.focusRecurrenceInWhenPopover = false
+                state.focusDeadlineInWhenPopover = true
+                state.isWhenPopoverForSelectionPresented = true
             }
             .keyboardShortcut("d", modifiers: [.command, .shift])
             .disabled(!canActOnSelection)
@@ -391,11 +376,9 @@ private struct AppCommands: Commands {
 
             Button("设置重复…") {
                 guard canActOnSelection, let state = activeState else { return }
-                openSelectionPopover(in: state) {
-                    $0.focusDeadlineInWhenPopover = false
-                    $0.focusRecurrenceInWhenPopover = true
-                    $0.isWhenPopoverForSelectionPresented = true
-                }
+                state.focusDeadlineInWhenPopover = false
+                state.focusRecurrenceInWhenPopover = true
+                state.isWhenPopoverForSelectionPresented = true
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(!canActOnSelection)
@@ -497,15 +480,6 @@ private struct AppCommands: Commands {
                 }
             }
             .keyboardShortcut("/", modifiers: .command)
-            .disabled(!canRunGlobalShortcuts)
-
-            Button((activeState?.isBottomToolbarVisible ?? true) ? "隐藏底部工具栏" : "显示底部工具栏") {
-                guard canRunGlobalShortcuts else { return }
-                withAnimation(.easeOut(duration: 0.16)) {
-                    activeState?.isBottomToolbarVisible.toggle()
-                }
-            }
-            .keyboardShortcut("t", modifiers: [.command, .option])
             .disabled(!canRunGlobalShortcuts)
 
             Button((activeState?.showCompletedInUserList ?? false) ? "隐藏已完成项" : "显示已完成项") {

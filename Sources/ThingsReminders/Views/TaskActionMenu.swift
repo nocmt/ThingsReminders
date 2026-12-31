@@ -196,7 +196,6 @@ struct TaskActionMenu: View {
             action("时间", "clock", value: timeText(item)) { page = .clock }
             action("重复与截止日期…", "repeat") {
                 close()
-                state.isBottomToolbarVisible = true
                 DispatchQueue.main.async { state.isWhenPopoverForSelectionPresented = true }
             }
             action("清除排期", "calendar.badge.minus", danger: true) { schedule(.clear) }

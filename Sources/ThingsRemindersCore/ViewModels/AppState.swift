@@ -284,7 +284,6 @@ public final class AppState {
     public var isThings3ImportPresented: Bool = false
     public var newProjectAreaName: String?
     public var isSidebarVisible: Bool = true
-    public var isBottomToolbarVisible: Bool = true
     public var checklistAddTrigger: UUID?
     public var subtaskAddTrigger: UUID?
     public var commitExpandedTrigger: UUID?

@@ -85,7 +85,6 @@ struct ShortcutsHelpSheet: View {
         ShortcutGroup(title: "窗口与视图", items: [
             ShortcutItem(action: "新建窗口", keys: "⌃⌘ N"),
             ShortcutItem(action: "显示 / 隐藏边栏", keys: "⌘ /"),
-            ShortcutItem(action: "显示 / 隐藏底部工具栏", keys: "⌥⌘ T"),
             ShortcutItem(action: "显示 / 隐藏已完成项", keys: "⇧⌘ E"),
             ShortcutItem(action: "同步 Apple 提醒事项", keys: "⌥⌘ R"),
             ShortcutItem(action: "快捷键一览", keys: "⇧⌘ /"),

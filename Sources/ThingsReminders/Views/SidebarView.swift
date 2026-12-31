@@ -4,11 +4,6 @@ import ThingsRemindersCore
 
 struct SidebarView: View {
     private static let areaDragPrefix = "things-area:"
-    private static let syncTimeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
 
     @Bindable var state: AppState
     @Environment(\.openWindow) private var openWindow
@@ -72,9 +67,24 @@ struct SidebarView: View {
 
                     HStack {
                         Text("清单")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.secondary)
                         Spacer()
+                        Menu {
+                            Button("新建项目…") {
+                                state.newProjectAreaName = defaultAreaNameForNewProject()
+                                state.isNewProjectSheetPresented = true
+                            }
+                            Button("新建分区…") { state.isNewListSheetPresented = true }
+                        } label: {
+                            Image(systemName: "plus").font(.system(size: 15))
+                                .frame(width: 28, height: 28).contentShape(Rectangle())
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help("新建项目或分区")
+                        .accessibilityLabel("新建项目或分区")
                     }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 4)
@@ -186,47 +196,6 @@ struct SidebarView: View {
                 .padding(.bottom, 8)
             }
 
-            Divider().background(ThingsTheme.hairline)
-
-            // Bottom Sidebar Toolbar
-            HStack(spacing: 8) {
-                Menu {
-                    Button("新建项目… (⌥⌘N)") {
-                        state.newProjectAreaName = defaultAreaNameForNewProject()
-                        state.isNewProjectSheetPresented = true
-                    }
-                    Button("新建分区… (⇧⌥⌘N)") {
-                        state.isNewListSheetPresented = true
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text("新建")
-                            .font(.system(size: 12))
-                    }
-                    .foregroundStyle(.secondary)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .tint(.secondary)
-                .fixedSize()
-
-                Spacer()
-
-                Button {
-                    Task { await state.refresh() }
-                } label: {
-                    Image(systemName: state.isLoading ? "arrow.triangle.2.circlepath" : "icloud.and.arrow.down")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help(lastSyncedTooltip)
-                .accessibilityLabel("同步提醒事项")
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 44)
         }
         .background(ThingsTheme.canvasBackground)
         .onHover { _ in
@@ -1318,10 +1287,6 @@ struct SidebarView: View {
         }
     }
 
-    private var lastSyncedTooltip: String {
-        guard let date = state.lastSyncedAt else { return "同步 Apple 提醒事项" }
-        return "上次同步：\(Self.syncTimeFormatter.string(from: date))（点击刷新）"
-    }
 }
 
 struct AreaEditorSheet: View {

@@ -101,7 +101,7 @@ struct TaskListView: View {
 
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
-                headerView(logbookPage: logbookPage)
+                headerWithSelectionPopovers(logbookPage: logbookPage, selectedIDs: rowContext.activeSelectedIDs)
 
                 if ![SidebarDestination.smart(.calendar), .smart(.matrix), .smart(.logbook)].contains(state.selectedDestination) {
                     InlineTaskEntry(state: state)
@@ -151,7 +151,7 @@ struct TaskListView: View {
                         }
                         .padding(.horizontal, 15)
                         .padding(.top, 8)
-                        .padding(.bottom, 76)
+                        .padding(.bottom, 32)
                         .frame(maxWidth: 880, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .frame(minHeight: 360, alignment: .top)
@@ -166,7 +166,7 @@ struct TaskListView: View {
                         }
                         .padding(.horizontal, 15)
                         .padding(.top, 8)
-                        .padding(.bottom, 76)
+                        .padding(.bottom, 32)
                         .frame(maxWidth: 880, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .frame(minHeight: 360, alignment: .top)
@@ -224,15 +224,12 @@ struct TaskListView: View {
                     }
                 }
 
-                if state.isBottomToolbarVisible {
-                    bottomToolbar(selectedIDs: rowContext.activeSelectedIDs)
-                }
             }
             .background(ThingsTheme.canvasBackground)
 
             if let toast = state.toast {
                 toastBanner(toast)
-                    .padding(.bottom, 58)
+                    .padding(.bottom, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -369,13 +366,6 @@ struct TaskListView: View {
             }
 
             if case .smart(.logbook) = state.selectedDestination, let page = logbookPage {
-                Button {
-                    state.isWeeklyExportPresented = true
-                } label: {
-                    Label("导出", systemImage: "square.and.arrow.up")
-                }
-                .disabled(state.isLoading)
-                .help("按周导出 Markdown，包含未翻页的任务")
                 if page.totalCount > 0 {
                     Text(page.hasMore ? "已加载 \(page.displayedCount) / 共 \(page.totalCount) 项" : "共 \(page.totalCount) 项")
                         .font(.system(size: 11.5, weight: .medium).monospacedDigit())
@@ -1591,130 +1581,62 @@ struct TaskListView: View {
         .padding(.top, 110)
     }
 
-    // MARK: - Bottom Toolbar (Things 3 Style)
-
-    private func bottomToolbar(selectedIDs: [String]) -> some View {
-        VStack(spacing: 0) {
-            Divider().background(ThingsTheme.hairline)
-            HStack(spacing: 2) {
-                toolbarButton(icon: "plus", title: "新建待办", shortcut: "⌘N") {
-                    Task { await state.requestTaskEntry() }
-                }
-
-                Spacer()
-
-                let selected = state.reminder(for: selectedIDs.first)
-
-                if selectedIDs.count > 1 {
-                    Text("\(selectedIDs.count)")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(ThingsTheme.accentBlue)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(ThingsTheme.accentBlue.opacity(0.11)))
-                        .padding(.trailing, 4)
-                }
-
-                toolbarButton(icon: "calendar", title: "时间", shortcut: "⌘S", disabled: selected == nil) {
-                    state.isWhenPopoverForSelectionPresented = true
-                }
-                .popover(isPresented: $state.isWhenPopoverForSelectionPresented, arrowEdge: .top) {
-                    if let selected {
-                        WhenPopoverView(
-                            item: selected,
-                            initialFocusRecurrence: state.focusRecurrenceInWhenPopover,
-                            initialFocusDeadline: state.focusDeadlineInWhenPopover
-                        ) { due, hasTime, deadline, isEvening, isSomeday, rule in
-                            let targetIDs = state.activeSelectedIDs
-                            Task {
-                                await state.scheduleItems(
-                                    ids: targetIDs,
-                                    dueDate: due,
-                                    hasDueTime: hasTime,
-                                    isEvening: isEvening,
-                                    isSomeday: isSomeday,
-                                    recurrenceRule: rule,
-                                    deadlineDate: deadline
-                                )
-                            }
-                        } onDismiss: {
-                            state.focusRecurrenceInWhenPopover = false
-                            state.focusDeadlineInWhenPopover = false
-                            state.isWhenPopoverForSelectionPresented = false
+    // Keep keyboard commands anchored to the header, including in narrow windows.
+    private func headerWithSelectionPopovers(logbookPage: LogbookPage?, selectedIDs: [String]) -> some View {
+        let selected = state.reminder(for: selectedIDs.first)
+        return headerView(logbookPage: logbookPage)
+            .popover(isPresented: $state.isWhenPopoverForSelectionPresented, arrowEdge: .top) {
+                if let selected {
+                    WhenPopoverView(
+                        item: selected,
+                        initialFocusRecurrence: state.focusRecurrenceInWhenPopover,
+                        initialFocusDeadline: state.focusDeadlineInWhenPopover
+                    ) { due, hasTime, deadline, isEvening, isSomeday, rule in
+                        let targetIDs = state.activeSelectedIDs
+                        Task {
+                            await state.scheduleItems(
+                                ids: targetIDs,
+                                dueDate: due,
+                                hasDueTime: hasTime,
+                                isEvening: isEvening,
+                                isSomeday: isSomeday,
+                                recurrenceRule: rule,
+                                deadlineDate: deadline
+                            )
                         }
+                    } onDismiss: {
+                        state.focusRecurrenceInWhenPopover = false
+                        state.focusDeadlineInWhenPopover = false
+                        state.isWhenPopoverForSelectionPresented = false
                     }
                 }
-
-                toolbarButton(icon: "tag", title: "标签", shortcut: "⇧⌘T", disabled: selected == nil) {
-                    state.isTagsPopoverForSelectionPresented = true
+            }
+            .popover(isPresented: $state.isTagsPopoverForSelectionPresented, arrowEdge: .top) {
+                SelectionTagsPopoverView(state: state) {
+                    state.isTagsPopoverForSelectionPresented = false
                 }
-                .popover(isPresented: $state.isTagsPopoverForSelectionPresented, arrowEdge: .top) {
-                    SelectionTagsPopoverView(state: state) {
-                        state.isTagsPopoverForSelectionPresented = false
+            }
+            .popover(isPresented: $state.isMovePopoverForSelectionPresented, arrowEdge: .top) {
+                MovePopoverView(
+                    standaloneProjects: state.standaloneProjects,
+                    areaGroups: state.areaGroups,
+                    currentListID: selected?.listID,
+                    isCurrentlyInInbox: selected.map(state.isInInbox) ?? false,
+                    selectedCount: selectedIDs.count,
+                    onMoveToInbox: {
+                        Task { await state.moveSelectedToInbox() }
+                    },
+                    onMoveToArea: { areaName in
+                        Task { await state.moveSelected(toAreaName: areaName) }
+                    },
+                    onMoveToProject: { projListID in
+                        Task { await state.moveSelected(toListID: projListID) }
+                    },
+                    onDismiss: {
+                        state.isMovePopoverForSelectionPresented = false
                     }
-                }
-
-                toolbarButton(icon: "arrow.right.square", title: "移动", shortcut: "⇧⌘M", disabled: selected == nil) {
-                    state.isMovePopoverForSelectionPresented = true
-                }
-                .popover(isPresented: $state.isMovePopoverForSelectionPresented, arrowEdge: .top) {
-                    MovePopoverView(
-                        standaloneProjects: state.standaloneProjects,
-                        areaGroups: state.areaGroups,
-                        currentListID: selected?.listID,
-                        isCurrentlyInInbox: selected.map(state.isInInbox) ?? false,
-                        selectedCount: selectedIDs.count,
-                        onMoveToInbox: {
-                            Task { await state.moveSelectedToInbox() }
-                        },
-                        onMoveToArea: { areaName in
-                            Task { await state.moveSelected(toAreaName: areaName) }
-                        },
-                        onMoveToProject: { projListID in
-                            Task { await state.moveSelected(toListID: projListID) }
-                        },
-                        onDismiss: {
-                            state.isMovePopoverForSelectionPresented = false
-                        }
-                    )
-                }
-
-                toolbarButton(icon: "magnifyingglass", title: "查找", shortcut: "⌘F") {
-                    state.isQuickFindPresented = true
-                }
-
-                toolbarButton(icon: "trash", title: "删除", shortcut: "⌘⌫", disabled: selected == nil) {
-                    Task { await state.deleteSelected() }
-                }
+                )
             }
-            .padding(.horizontal, 9)
-            .frame(height: 44)
-            .background(ThingsTheme.toolbarBackground)
-        }
-    }
-
-    private func toolbarButton(
-        icon: String,
-        title: String,
-        shortcut: String,
-        disabled: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .medium))
-                if title == "新建待办" { Text("新建").font(.system(size: 13)) }
-            }
-            .foregroundStyle(disabled ? Color.secondary.opacity(0.42) : Color.secondary)
-            .padding(.horizontal, 7)
-            .frame(minHeight: 34)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .help("\(title) (\(shortcut))")
-        .accessibilityLabel(title)
     }
 
     // MARK: - Undo Toast
