@@ -61,6 +61,7 @@ struct QuickEntrySheet: View {
     init(
         state: AppState,
         defaultToInbox: Bool = false,
+        initialPriority: TaskPriority = .none,
         hotkeyHint: String? = nil,
         onDismiss: (() -> Void)? = nil
     ) {
@@ -106,6 +107,10 @@ struct QuickEntrySheet: View {
             }
         }
 
+        _priority = State(initialValue: initialPriority)
+        if !defaultToInbox, state.selectedDestination == .smart(.matrix), let tag = state.selectedTagFilter {
+            _tagsInput = State(initialValue: tag)
+        }
         _selectedTarget = State(initialValue: initialTarget)
         _includeDate = State(initialValue: initialIncludeDate)
         _dueDate = State(initialValue: initialDueDate)
