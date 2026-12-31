@@ -510,3 +510,29 @@ struct SmartListFilteringTests {
         #expect(win2.reminders(onDay: dec30, calendar: calendar).map(\.id) == ["c1"])
     }
 }
+
+@MainActor @Test func allSmartListIncludesOverdueAndOpenTasksOnly() async {
+    let now = Date()
+    let cal = Calendar.current
+    let yesterday = cal.date(byAdding: .day, value: -1, to: now)!
+    let tomorrow = cal.date(byAdding: .day, value: 1, to: now)!
+    var someday = ReminderItem(id: "someday", listID: "work", title: "某天")
+    someday.setSomeday(true)
+    let store = MockRemindersStore()
+    store.lists = [ReminderList(id: "inbox", title: "提醒事项", isDefault: true),
+                   ReminderList(id: "work", title: "工作")]
+    store.reminders = [
+        ReminderItem(id: "overdue", listID: "work", title: "已过期", dueDate: yesterday),
+        ReminderItem(id: "today", listID: "work", title: "今天", dueDate: now),
+        ReminderItem(id: "future", listID: "inbox", title: "未来", dueDate: tomorrow),
+        ReminderItem(id: "anytime", listID: "inbox", title: "随时"),
+        ReminderItem(id: "completed", listID: "work", title: "完成", isCompleted: true),
+        someday
+    ]
+    let state = AppState(store: store)
+    await state.bootstrap()
+    #expect(state.sidebarBadgeCount(for: .all) == 4)
+    #expect(Set(state.allReminders().map(\.id)) == ["overdue", "today", "future", "anytime"])
+    state.selectedDestination = .smart(.all)
+    #expect(Set(state.visibleOrderedItemIDs()) == ["overdue", "today", "future", "anytime"])
+}

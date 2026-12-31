@@ -2,6 +2,7 @@ import Foundation
 
 public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
     case inbox
+    case all
     case today
     case week
     case upcoming
@@ -22,6 +23,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
     public var title: String {
         switch self {
         case .inbox: return "收件箱"
+        case .all: return "所有"
         case .week: return "最近7天"
         case .today: return "今天"
         case .upcoming: return "计划"
@@ -39,6 +41,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
     public var systemImage: String {
         switch self {
         case .inbox: return "tray.fill"
+        case .all: return "tray.full.fill"
         case .week: return "calendar.badge.clock"
         case .today: return "calendar"
         case .upcoming: return "calendar"
@@ -56,6 +59,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
     public var accentColorHex: String {
         switch self {
         case .inbox: return "#2D8CFF"
+        case .all: return "#4C74F5"
         case .week: return "#4C74F5"
         case .today: return "#F5B700"
         case .upcoming: return "#EB4D3D"
@@ -73,6 +77,7 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
     public var emptyMessage: String {
         switch self {
         case .inbox: return "收件箱已清空"
+        case .all: return "没有待办事项"
         case .week: return "最近7天没有安排"
         case .today: return "今天没有待办事项"
         case .upcoming: return "未来暂无计划事项"

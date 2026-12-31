@@ -13,6 +13,7 @@ struct TaskListView: View {
     @State private var isCanvasDropTargeted = false
 
     private enum ResolvedDestinationData {
+        case all([ReminderItem])
         case inbox([ReminderItem])
         case today(daytime: [ReminderItem], evening: [ReminderItem])
         case upcoming([ReminderSection])
@@ -37,7 +38,7 @@ struct TaskListView: View {
                 }
             }
             switch self {
-            case .tagged(let items), .inbox(let items), .someday(let items), .area(_, let items), .project(_, let items),
+            case .all(let items), .tagged(let items), .inbox(let items), .someday(let items), .area(_, let items), .project(_, let items),
                  .abandoned(let items):
                 collect(items)
             case .today(let daytime, let evening):
@@ -58,6 +59,8 @@ struct TaskListView: View {
 
     private func resolveDestinationData(now: Date, calendar: Calendar) -> ResolvedDestinationData {
         switch state.selectedDestination {
+        case .smart(.all):
+            return .all(state.allReminders())
         case .smart(.inbox):
             return .inbox(state.inboxReminders(now: now, calendar: calendar))
         case .smart(.today):
@@ -100,7 +103,7 @@ struct TaskListView: View {
         let rowContext = makeRowContext(dateContext: dateContext)
         let tags: [String] = {
             switch resolved {
-            case .area, .trash, .logbook, .calendar:
+            case .all, .area, .trash, .logbook, .calendar:
                 return state.availableTagsForCurrentView(now: dateContext.now, calendar: dateContext.calendar)
             default:
                 return resolved.tags
@@ -570,6 +573,16 @@ struct TaskListView: View {
     @ViewBuilder
     private func contentForDestination(resolved: ResolvedDestinationData, context: TaskRowContext) -> some View {
         switch resolved {
+        case .all(let rawItems):
+            let items = rawItems.filter(state.matchesTagFilter)
+            if items.isEmpty {
+                emptyState(icon: SmartList.all.systemImage, message: SmartList.all.emptyMessage,
+                           color: Color(hex: SmartList.all.accentColorHex))
+            } else {
+                ForEach(state.displayEntries(for: items, includeCompletedChildren: false)) { entry in
+                    taskEntryRow(entry, showListName: true, context: context)
+                }
+            }
         case .tagged(let rawItems):
             let matches = rawItems.filter(state.matchesTagFilter)
             if matches.isEmpty {

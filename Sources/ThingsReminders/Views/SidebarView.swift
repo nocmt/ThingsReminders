@@ -73,6 +73,7 @@ struct SidebarView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 2) {
+                    smartRow(.all, selectedDestination: selectedDestination)
                     smartRow(.today, selectedDestination: selectedDestination)
                     smartRow(.week, selectedDestination: selectedDestination)
                     smartRow(.upcoming, selectedDestination: selectedDestination)
@@ -311,7 +312,7 @@ struct SidebarView: View {
         let count = state.sidebarBadgeCount(for: smart)
         let overdue = smart == .today ? state.overdueCountForToday() : 0
         let isDropTarget = dropTargetedSmartList == smart
-        let acceptsDrop = (smart != .calendar && smart != .matrix && smart != .week && smart != .trash && smart != .abandoned)
+        let acceptsDrop = (smart != .all && smart != .calendar && smart != .matrix && smart != .week && smart != .trash && smart != .abandoned)
 
         return Button {
             state.selectedDestination = .smart(smart)

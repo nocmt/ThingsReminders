@@ -2293,7 +2293,7 @@ public final class AppState {
             }
             return moved > 0
 
-        case .tagged, .trash, .week, .calendar, .matrix, .abandoned:
+        case .all, .tagged, .trash, .week, .calendar, .matrix, .abandoned:
             return false
         }
     }
@@ -2457,6 +2457,14 @@ public final class AppState {
             }
             .sorted(by: Self.defaultSort)
         return applyManualTaskOrder(items, bucketKey: SidebarDestination.smart(.inbox).id)
+    }
+
+    public func allReminders() -> [ReminderItem] {
+        let inactive = inactiveListIDs
+        let items = openReminders
+            .filter { !inactive.contains($0.listID) && !$0.isSomeday && !$0.isCanceled }
+            .sorted(by: Self.defaultSort)
+        return applyManualTaskOrder(items, bucketKey: SidebarDestination.smart(.all).id)
     }
 
     public func todayDaytimeReminders(now: Date = Date(), calendar: Calendar = .current) -> [ReminderItem] {
@@ -2996,6 +3004,7 @@ public final class AppState {
     public func sidebarBadgeCount(for smartList: SmartList, now: Date = Date(), calendar: Calendar = .current) -> Int {
         switch smartList {
         case .trash: return bridge.trashEntries.count
+        case .all: return allReminders().count
         case .tagged, .week, .calendar, .matrix, .logbook:
             return 0
         case .abandoned:
@@ -3010,7 +3019,7 @@ public final class AppState {
             case .upcoming: return snapshot.upcoming
             case .anytime: return snapshot.anytime
             case .someday: return snapshot.someday
-            case .tagged, .trash, .week, .calendar, .matrix, .logbook, .abandoned: return 0
+            case .all, .tagged, .trash, .week, .calendar, .matrix, .logbook, .abandoned: return 0
             }
         }
     }
@@ -3051,6 +3060,8 @@ public final class AppState {
 
     public func unfilteredItemsForCurrentView(now: Date = Date(), calendar: Calendar = .current) -> [ReminderItem] {
         switch selectedDestination {
+        case .smart(.all):
+            return allReminders()
         case .smart(.inbox):
             return inboxReminders(now: now, calendar: calendar)
         case .smart(.today):
@@ -3137,6 +3148,9 @@ public final class AppState {
             ).sections.filter { !collapsedCompletionDays.contains($0.id) }.flatMap(\.items).map(\.id)
         }
         switch selectedDestination {
+        case .smart(.all):
+            let items = allReminders().filter(matchesTagFilter)
+            return displayEntries(for: items, includeCompletedChildren: false).map(\.id)
         case .smart(.inbox):
             let items = inboxReminders(now: now, calendar: calendar).filter(matchesTagFilter)
             return displayEntries(for: items, includeCompletedChildren: false).map(\.id)
@@ -3455,7 +3469,7 @@ public final class AppState {
     public var activeSelectedIDs: [String] {
         let ordered = visibleOrderedItemIDs()
         let inView = ordered.filter { selectedReminderIDs.contains($0) }
-        if selectedDestination == .smart(.matrix) || selectedDestination == .smart(.logbook)
+        if selectedDestination == .smart(.all) || selectedDestination == .smart(.matrix) || selectedDestination == .smart(.logbook)
             || selectedDestination == .smart(.abandoned) || selectedDestination == .smart(.tagged) {
             return inView
         }
@@ -5233,7 +5247,7 @@ public final class AppState {
         case .smart(.calendar):
             await rescheduleTasks(ids: targets, toDay: calendarSelectedDate, calendar: calendar)
 
-        case .smart(.tagged), .smart(.trash), .smart(.week), .smart(.matrix), .smart(.logbook), .smart(.abandoned):
+        case .smart(.all), .smart(.tagged), .smart(.trash), .smart(.week), .smart(.matrix), .smart(.logbook), .smart(.abandoned):
             return
         }
         copiedReminderIDs = []
@@ -5273,7 +5287,7 @@ public final class AppState {
             targetListID = listID
         case .smart(.week):
             dueDate = calendar.startOfDay(for: now)
-        case .smart(.tagged), .smart(.inbox), .smart(.matrix):
+        case .smart(.all), .smart(.tagged), .smart(.inbox), .smart(.matrix):
             break
         }
         if let filter = selectedTagFilter, !tags.contains(where: { $0.caseInsensitiveCompare(filter) == .orderedSame }) {
@@ -5438,7 +5452,7 @@ public final class AppState {
         case .smart(.matrix):
             isQuickEntryPresented = true
             return
-        case .smart(.inbox), .smart(.tagged):
+        case .smart(.all), .smart(.inbox), .smart(.tagged):
             break
         case .smart(.today), .smart(.week):
             dueDate = cal.startOfDay(for: now)
