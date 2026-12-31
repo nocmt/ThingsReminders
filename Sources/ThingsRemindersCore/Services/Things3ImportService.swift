@@ -639,7 +639,9 @@ public struct Things3Importer {
             let clean = ReminderList.sanitizedAreaName(rawName)
             guard !clean.isEmpty else { return options.standaloneProjectAreaName }
             if Self.reservedNames.contains(clean.lowercased()) {
-                return "\(clean)（分区）"
+                // Reuse lists from older imports instead of duplicating them.
+                let legacy = "\(clean)（分区）"
+                return listByLowerTitle[legacy.lowercased()] != nil ? legacy : "\(clean)（清单）"
             }
             return clean
         }
@@ -697,7 +699,7 @@ public struct Things3Importer {
             areaListIDByName[area.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] = list.id
         }
 
-        // Ensure Project lists ("分区/项目")
+        // Ensure group lists ("清单/分组")
         var projectListIDByID: [String: String] = [:]
         var projectListIDByName: [String: String] = [:]
 
@@ -763,7 +765,7 @@ public struct Things3Importer {
                         targetListID = createdArea.id
                     } catch {
                         report.failedTasks += 1
-                        report.errors.append("创建分区「\(rawArea)」失败：\(error.localizedDescription)")
+                        report.errors.append("创建清单「\(rawArea)」失败：\(error.localizedDescription)")
                         onProgress?(Things3ImportProgress(processed: index + 1, total: total, currentTitle: displayTitle))
                         continue
                     }

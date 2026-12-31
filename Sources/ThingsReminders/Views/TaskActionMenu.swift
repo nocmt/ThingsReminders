@@ -132,7 +132,7 @@ struct TaskActionMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if let item = state.reminder(for: id), state.isSelected(id) {
-                if active != .main {
+                if active != .main && active != .move {
                     action("返回", "chevron.left") {
                         if dirtyTime { saveClock() }
                         else if initialPage == active { (back ?? close)() }
@@ -151,8 +151,8 @@ struct TaskActionMenu: View {
                 }
             }
         }
-        .padding(10)
-        .frame(width: active == .move ? 280 : active == .date ? 306 : 258)
+        .padding(active == .move ? 0 : 10)
+        .frame(width: active == .move ? MovePopoverView.width : active == .date ? 306 : 258)
         .background(ThingsTheme.cardBackground)
         .onExitCommand { dirtyTime = false; close() }
         .onDisappear {
@@ -207,12 +207,7 @@ struct TaskActionMenu: View {
         case .tags:
             tags(item)
         case .move:
-            MovePopoverView(standaloneProjects: state.standaloneProjects, areaGroups: state.areaGroups,
-                            currentListID: item.listID, isCurrentlyUnfiled: state.inboxListIDs.contains(item.listID), selectedCount: ids.count,
-                            onMoveToUnfiled: { Task { await state.moveSelectedToUnfiled() } },
-                            onMoveToArea: { name in Task { await state.moveSelected(toAreaName: name) } },
-                            onMoveToProject: { list in Task { await state.moveSelected(toListID: list) } },
-                            onDismiss: close)
+            MovePopoverView(state: state, ids: ids, onDismiss: close)
         case .more:
             action("展开编辑", "pencil") { close(); state.expandedReminderID = id }
             action("添加子任务", "plus.square") { close(); state.requestAddSubtaskToSelected() }
@@ -225,7 +220,7 @@ struct TaskActionMenu: View {
                 NSPasteboard.general.setString(item.title, forType: .string)
                 close()
             }
-            action("转换为子清单", "folder.badge.plus") { close(); Task { await state.convertSelectedToProject() } }
+            action("转换为分组", "folder.badge.plus") { close(); Task { await state.convertSelectedToProject() } }
         }
     }
 

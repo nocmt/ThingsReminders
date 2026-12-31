@@ -47,7 +47,7 @@ struct SidebarView: View {
                                 }.buttonStyle(.plain).help(area.name).id(area.name)
                                 .accessibilityLabel(area.name)
                                 .contextMenu {
-                                    Button("添加子清单…") { addChild(to: area.name) }
+                                    Button("添加分组…") { addChild(to: area.name) }
                                         .disabled(!area.allowsContentModifications)
                                 }
                             }
@@ -110,7 +110,7 @@ struct SidebarView: View {
                         standaloneProjectBottomDropZone(lastProjectID: standaloneProjects.last?.id)
                     }
 
-                    // Areas with nested collapsible Projects (backed by "清单/子清单" native lists)
+                    // Areas with nested collapsible Projects (backed by "清单/分组" native lists)
                     ForEach(Array(activeAreas.enumerated()), id: \.element.id) { index, area in
                         areaSection(
                             area,
@@ -449,7 +449,7 @@ struct SidebarView: View {
                         .frame(width: 26, height: 30).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary)
-                .help("添加子清单").accessibilityLabel("添加子清单")
+                .help("添加分组").accessibilityLabel("添加分组")
             }
             if !projects.isEmpty {
                 Button {
@@ -574,7 +574,7 @@ struct SidebarView: View {
             Button("在新窗口中打开") {
                 openWindow(id: "main", value: WindowOpenRequest(destination: .area(area.name)))
             }
-            Button("添加子清单…") {
+            Button("添加分组…") {
                 state.newProjectAreaName = area.name
                 state.isNewProjectSheetPresented = true
             }
@@ -587,7 +587,7 @@ struct SidebarView: View {
                     state.areaBeingEdited = area
                 }
                 Divider()
-                Button(projects.isEmpty ? "删除清单" : "删除清单（含 \(projects.count) 个子清单）", role: .destructive) {
+                Button(projects.isEmpty ? "删除清单" : "删除清单（含 \(projects.count) 个分组）", role: .destructive) {
                     Task { await state.deleteArea(named: area.name) }
                 }
             }
@@ -796,11 +796,11 @@ struct SidebarView: View {
                 Button("移到某天") {
                     Task { await state.setProjectSomeday(listID: proj.id, isSomeday: true) }
                 }
-                Button("归档子清单") {
+                Button("归档分组") {
                     Task { await state.archiveProject(listID: proj.id) }
                 }
                 if !siblingProjects.isEmpty {
-                    Menu("合并到子清单") {
+                    Menu("合并到分组") {
                         ForEach(siblingProjects) { target in
                             Button(target.displayTitle) {
                                 state.requestMergeProject(sourceListID: proj.id, into: target.id)
@@ -819,11 +819,11 @@ struct SidebarView: View {
                 }
             }
             if proj.allowsContentModifications {
-                Button("编辑子清单…") {
+                Button("编辑分组…") {
                     state.projectListBeingEdited = proj
                 }
                 Divider()
-                Button("删除子清单", role: .destructive) {
+                Button("删除分组", role: .destructive) {
                     Task { await state.deleteProject(listID: proj.id) }
                 }
             }
@@ -1016,11 +1016,11 @@ struct SidebarView: View {
                 Button("移到某天") {
                     Task { await state.setProjectSomeday(listID: proj.id, isSomeday: true) }
                 }
-                Button("归档子清单") {
+                Button("归档分组") {
                     Task { await state.archiveProject(listID: proj.id) }
                 }
                 if !siblingProjects.isEmpty {
-                    Menu("合并到子清单") {
+                    Menu("合并到分组") {
                         ForEach(siblingProjects) { target in
                             Button(target.displayTitle) {
                                 state.requestMergeProject(sourceListID: proj.id, into: target.id)
@@ -1049,11 +1049,11 @@ struct SidebarView: View {
                 }
             }
             if proj.allowsContentModifications {
-                Button("编辑子清单…") {
+                Button("编辑分组…") {
                     state.projectListBeingEdited = proj
                 }
                 Divider()
-                Button("删除子清单", role: .destructive) {
+                Button("删除分组", role: .destructive) {
                     Task { await state.deleteProject(listID: proj.id) }
                 }
             }
@@ -1195,7 +1195,7 @@ struct SidebarView: View {
             }
             if area.allowsContentModifications {
                 Divider()
-                Button(area.projectLists.isEmpty ? "删除清单" : "删除清单（含 \(area.projectLists.count) 个子清单）", role: .destructive) {
+                Button(area.projectLists.isEmpty ? "删除清单" : "删除清单（含 \(area.projectLists.count) 个分组）", role: .destructive) {
                     Task { await state.deleteArea(named: area.name) }
                 }
             }
@@ -1267,7 +1267,7 @@ struct SidebarView: View {
         }
         .contextMenu {
             if proj.allowsContentModifications {
-                Button("取消归档子清单") {
+                Button("取消归档分组") {
                     Task { await state.unarchiveProject(listID: proj.id) }
                 }
             }
@@ -1276,7 +1276,7 @@ struct SidebarView: View {
             }
             if proj.allowsContentModifications {
                 Divider()
-                Button("删除子清单", role: .destructive) {
+                Button("删除分组", role: .destructive) {
                     Task { await state.deleteProject(listID: proj.id) }
                 }
             }
@@ -1327,7 +1327,7 @@ struct AreaEditorSheet: View {
             )
 
             if case .edit(let area) = mode, !area.projectLists.isEmpty {
-                Text("将同步更新此清单下 \(area.projectLists.count) 个子清单的列表前缀。")
+                Text("将同步更新此清单下 \(area.projectLists.count) 个分组的列表前缀。")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
@@ -1409,12 +1409,12 @@ struct ProjectEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("编辑子清单")
+            Text("编辑分组")
                 .font(.system(size: 16, weight: .semibold))
 
             IMEAwareTextField(
                 text: $title,
-                placeholder: "子清单名称",
+                placeholder: "分组名称",
                 font: .systemFont(ofSize: 13),
                 isBordered: true,
                 autoFocus: true,
@@ -1422,7 +1422,7 @@ struct ProjectEditorSheet: View {
                 onSubmit: { saveAndDismiss() }
             )
 
-            Text("在提醒事项中保存为：\(ReminderList.formattedProjectListTitle(area: projectList.areaName, project: title.isEmpty ? "子清单名" : title, archived: projectList.isArchived, someday: projectList.isSomeday))")
+            Text("在提醒事项中保存为：\(ReminderList.formattedProjectListTitle(area: projectList.areaName, project: title.isEmpty ? "分组名" : title, archived: projectList.isArchived, someday: projectList.isSomeday))")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
 

@@ -66,8 +66,8 @@ struct Things3ImportSheet: View {
                         .foregroundStyle(ThingsTheme.logbookGreen)
 
                     HStack(spacing: 14) {
-                        statPill(label: "分区", value: snapshot.areas.count)
-                        statPill(label: "项目", value: snapshot.projects.count)
+                        statPill(label: "清单", value: snapshot.areas.count)
+                        statPill(label: "分组", value: snapshot.projects.count)
                         statPill(label: "未完成", value: snapshot.openTodoCount)
                         if includeCompleted {
                             statPill(label: "已完成", value: snapshot.completedTodoCount)

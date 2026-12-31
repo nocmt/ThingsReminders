@@ -203,7 +203,7 @@ struct QuickEntrySheet: View {
 
             HStack(spacing: 10) {
                 Picker("清单", selection: $selectedTarget) {
-                    Text("未分区").tag("inbox").disabled(state.primaryInboxList == nil)
+                    Text("未分组").tag("inbox").disabled(state.primaryInboxList == nil)
                     if !state.areaGroups.isEmpty {
                         Divider()
                         ForEach(state.areaGroups) { area in
@@ -364,7 +364,7 @@ struct QuickEntrySheet: View {
         let finalDeadline = includeDeadline ? cal.startOfDay(for: deadlineDate) : nil
 
         guard selectedTarget != "inbox" || state.primaryInboxList != nil else {
-            saveError = "没有可用的未分区清单，请选择任务所属的清单"
+            saveError = "无法写入默认清单，请选择其他清单"
             return
         }
         var resolvedListID = state.primaryInboxList?.id

@@ -119,4 +119,83 @@ struct ListWorkspaceTests {
         #expect(await state.addInlineTask("明确指定", location: .group("group")))
         #expect(store.reminders.first?.listID == "group")
     }
+
+    @Test func taskLocationUsesTheDefaultPoolAndKeepsRealGroupNames() async {
+        let store = MockRemindersStore()
+        store.lists = [
+            ReminderList(id: "system", title: "滴答清单", isDefault: true),
+            ReminderList(id: "work", title: "工作"),
+            ReminderList(id: "home", title: "生活/私事待办"),
+            ReminderList(id: "named", title: "工作/滴答清单")
+        ]
+        let state = AppState(store: store)
+        await state.bootstrap()
+        #expect(state.taskLocation(for: "system") == .unfiled)
+        #expect(state.locationTitle(.unfiled) == "未分组")
+        #expect(state.taskLocation(for: "work") == .list("工作"))
+        #expect(state.taskLocation(for: "home") == .group("home"))
+        #expect(state.locationTitle(.group("home"), compact: true) == "私事待办")
+        #expect(state.locationTitle(.group("home")) == "生活 / 私事待办")
+        #expect(state.locationTitle(state.taskLocation(for: "named"), compact: true) == "滴答清单")
+        #expect(store.lists.first?.title == "滴答清单")
+    }
+
+    @Test func moveUsesCapturedTasksAndPreservesChildrenAndSchedule() async throws {
+        let store = MockRemindersStore()
+        store.lists = [
+            ReminderList(id: "in", title: "默认", isDefault: true),
+            ReminderList(id: "work", title: "工作/阅读"),
+            ReminderList(id: "home", title: "生活/阅读")
+        ]
+        let due = Date()
+        store.reminders = [
+            ReminderItem(id: "parent", listID: "in", title: "读书", tags: ["本周"], dueDate: due, hasDueTime: true),
+            ReminderItem(id: "sibling", listID: "in", title: "笔记"),
+            ReminderItem(id: "other", listID: "in", title: "整理")
+        ]
+        let state = AppState(store: store)
+        await state.bootstrap()
+        let created = await state.createSubtask(title: "第一章", parentID: "parent")
+        let child = try #require(created)
+        state.selectSingle(id: "other")
+        let targets = ["parent", "sibling"]
+        await state.moveTasks(targets, to: .group("home"))
+        for id in targets + [child.id] {
+            #expect(state.reminder(for: id)?.listID == "home")
+        }
+        #expect(state.reminder(for: "other")?.listID == "in")
+        #expect(state.reminder(for: "parent")?.dueDate == due)
+        #expect(state.reminder(for: "parent")?.hasDueTime == true)
+        #expect(state.reminder(for: "parent")?.tags == ["本周"])
+        #expect(state.directSubtasks(of: "parent").map(\.id) == [child.id])
+        await state.undo()
+        #expect(store.reminders.allSatisfy { $0.listID == "in" })
+        await state.moveTasks(["parent"], to: .list("工作"))
+        let direct = try #require(state.areaGroup(named: "工作")?.directList)
+        #expect(direct.title == "工作")
+        #expect(state.reminder(for: "parent")?.listID == direct.id)
+        #expect(state.reminder(for: child.id)?.listID == direct.id)
+        #expect(state.reminder(for: "other")?.listID == "in")
+    }
+
+    @Test func moveRejectsUnavailableDestinationsAndReadOnlySources() async {
+        let store = MockRemindersStore()
+        store.lists = [
+            ReminderList(id: "in", title: "默认", isDefault: true),
+            ReminderList(id: "shared", title: "共享/只读", allowsContentModifications: false),
+            ReminderList(id: "archive", title: "已归档/工作/过期")
+        ]
+        store.reminders = [
+            ReminderItem(id: "a", listID: "in", title: "笔记"),
+            ReminderItem(id: "b", listID: "shared", title: "记录")
+        ]
+        let state = AppState(store: store)
+        await state.bootstrap()
+        for target in [TaskLocation.group("shared"), .group("archive"), .group("missing"), .list("共享"), .list("不存在")] {
+            await state.moveTasks(["a"], to: target)
+        }
+        await state.moveTasks(["b"], to: .unfiled)
+        #expect(store.updateCallCount == 0)
+        #expect(store.lists.count == 3)
+    }
 }

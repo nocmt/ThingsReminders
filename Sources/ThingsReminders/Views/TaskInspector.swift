@@ -268,8 +268,10 @@ private struct TaskDetail: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            menuButton(.move, "移动到") {
-                Label(state.list(for: item.listID)?.qualifiedDisplayTitle ?? "清单", systemImage: "folder")
+            let location = state.taskLocation(for: item.listID)
+            menuButton(.move, "移动到…（当前位于 \(state.locationTitle(location))）") {
+                Label(state.locationTitle(location, compact: true),
+                      systemImage: location == .unfiled ? "tray" : "folder")
                     .font(.system(size: 14)).lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -383,7 +385,7 @@ struct TaskContentActions: View {
                     action("查看父任务", "arrow.turn.up.left") { state.navigateToParent(of: item.id) }
                     action("移出为独立任务", "arrow.up.forward.square") { Task { await state.detachSelectedFromParent() } }
                 } else {
-                    action("转换为子清单", "folder.badge.plus") { Task { await state.convertSelectedToProject() } }
+                    action("转换为分组", "folder.badge.plus") { Task { await state.convertSelectedToProject() } }
                 }
                 action("创建副本", "square.on.square") { Task { await state.duplicateSelected() } }
             }

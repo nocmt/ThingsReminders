@@ -25,7 +25,7 @@ struct AddListSheet: View {
         return nil
     }
     private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var title: String { parentName == nil ? "添加清单" : "添加子清单" }
+    private var title: String { parentName == nil ? "添加清单" : "添加分组" }
     private let palette = ["#4C74F5", "#FF635D", "#FF9D36", "#EDBE21", "#78C242", "#27B89A", "#46A8F9", "#8F76ED", "#ED72A2"]
 
     var body: some View {
@@ -40,7 +40,7 @@ struct AddListSheet: View {
                 }
                 .padding(.horizontal, 12).frame(height: 42)
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color(hex: "#4C74F5"), lineWidth: 1.2))
-                Text("清单颜色").foregroundStyle(.secondary).padding(.top, 23)
+                Text(parentName == nil ? "清单颜色" : "分组颜色").foregroundStyle(.secondary).padding(.top, 23)
                 HStack {
                     ForEach(palette, id: \.self) { hex in
                         Button { color = hex } label: {

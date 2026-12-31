@@ -82,7 +82,7 @@ struct InlineTaskEntry: View {
 
     private var locationPicker: some View {
         Menu {
-            locationButton(.unfiled, title: "未分区", enabled: state.primaryInboxList != nil)
+            locationButton(.unfiled, title: "未分组", enabled: state.primaryInboxList != nil)
             ForEach(state.areaGroups) { area in
                 Divider()
                 locationButton(.list(area.name), title: area.name, enabled: area.directList?.allowsContentModifications ?? area.allowsContentModifications)
@@ -96,8 +96,8 @@ struct InlineTaskEntry: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "folder")
-                Text(state.locationTitle(location)).lineLimit(1).truncationMode(.head)
+                Image(systemName: location == .unfiled ? "tray" : "folder")
+                Text(state.locationTitle(location, compact: true)).lineLimit(1).truncationMode(.head)
                 Image(systemName: "chevron.down").font(.system(size: 9))
             }
             .font(.system(size: 12)).foregroundStyle(.secondary)

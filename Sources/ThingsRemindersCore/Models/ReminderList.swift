@@ -151,7 +151,7 @@ public struct ReminderList: Identifiable, Hashable, Sendable {
         return (isArchived: false, isSomeday: false, area: trimmed, project: nil)
     }
 
-    /// Parses a pure-text `"分区/项目"` (or `"某天/分区/项目"` / `"已归档/分区/项目"` / full-width `／`) list title
+    /// Parses a pure-text `"清单/分组"` (or `"某天/清单/分组"` / `"已归档/清单/分组"` / full-width `／`) list title
     /// into its Area and Project components. Returns `nil` for plain lists or
     /// when either side is empty after trimming whitespace.
     public static func parseAreaAndProject(from rawTitle: String) -> (area: String, project: String)? {

@@ -483,28 +483,28 @@ struct TaskRowView: View {
             }
             if item.isSubtask {
                 if let onNavigateToParent {
-                    Button("跳转到父待办") {
+                    Button("跳转到父任务") {
                         onNavigateToParent()
                     }
                 }
                 if let onDetachFromParent {
-                    Button("移出为独立待办") {
+                    Button("移出为独立任务") {
                         onDetachFromParent()
                     }
                 }
             }
             if let onConvertToProject {
-                Button("转换为项目") {
+                Button("转换为分组") {
                     onConvertToProject(item)
                 }
             }
             Divider()
-            Menu("移动到列表") {
+            Menu("移动到") {
                 if let onMoveToUnfiled {
                     Button {
                         onMoveToUnfiled()
                     } label: {
-                        Label("未分区", systemImage: "tray")
+                        Label("未分组", systemImage: "tray")
                     }
                     if !allLists.isEmpty {
                         Divider()
@@ -513,7 +513,7 @@ struct TaskRowView: View {
                 ForEach(allLists) { list in
                     Button(list.qualifiedDisplayTitle) {
                         onMove(list.id)
-                    }
+                    }.disabled(!list.allowsContentModifications)
                 }
             }
             Divider()
@@ -760,7 +760,7 @@ struct TaskRowView: View {
                                         .foregroundStyle(.tertiary)
                                 }
                                 .buttonStyle(.plain)
-                                .help("移出为独立待办")
+                                .help("移出为独立任务")
                             }
 
                             if let onDeleteSubtask {
@@ -1068,7 +1068,7 @@ struct TaskRowView: View {
                                 onMoveToUnfiled()
                             }
                         } label: {
-                            Label("未分区", systemImage: "tray")
+                            Label("未分组", systemImage: "tray")
                         }
                         if !allLists.isEmpty {
                             Divider()
@@ -1084,11 +1084,11 @@ struct TaskRowView: View {
                                     Image(systemName: "checkmark")
                                 }
                             }
-                        }
+                        }.disabled(!list.allowsContentModifications)
                     }
                 } label: {
                     let current = allLists.first(where: { $0.id == draft.listID })
-                    actionLabel(icon: "arrow.right.square", title: current?.displayTitle ?? "移动")
+                    actionLabel(icon: "arrow.right.square", title: current?.displayTitle ?? "未分组")
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
@@ -1111,8 +1111,8 @@ struct TaskRowView: View {
                             .frame(width: 24, height: 22)
                     }
                     .buttonStyle(.plain)
-                    .help("转换为子清单")
-                    .accessibilityLabel("转换为项目")
+                    .help("转换为分组")
+                    .accessibilityLabel("转换为分组")
                 }
 
                 Button {

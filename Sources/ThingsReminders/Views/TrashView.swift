@@ -50,7 +50,7 @@ struct TrashView: View {
                 Text(entry.item.title.isEmpty ? "无标题待办" : entry.item.title)
                     .font(.system(size: 15)).lineLimit(2)
                 HStack(spacing: 8) {
-                    Text(list?.qualifiedDisplayTitle ?? "原清单").lineLimit(1).truncationMode(.middle)
+                    Text(list.map { state.locationTitle(state.taskLocation(for: $0.id)) } ?? "原清单").lineLimit(1).truncationMode(.middle)
                     Text(entry.deletedAt, format: .dateTime.year().month().day().hour().minute())
                         .fixedSize()
                 }

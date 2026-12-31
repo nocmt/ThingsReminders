@@ -82,7 +82,7 @@ struct MainSplitView: View {
             Things3ImportSheet(state: state)
         }
         .alert(
-            "合并子清单",
+            "合并分组",
             isPresented: Binding(
                 get: { state.pendingMergeRequest != nil },
                 set: { if !$0 { state.cancelPendingMerge() } }

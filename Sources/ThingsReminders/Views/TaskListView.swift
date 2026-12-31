@@ -408,7 +408,7 @@ struct TaskListView: View {
         if area.allowsContentModifications {
             Divider()
             if !isArchived {
-                Button("添加子清单…") {
+                Button("添加分组…") {
                     state.newProjectAreaName = area.name
                     state.isNewProjectSheetPresented = true
                 }
@@ -424,7 +424,7 @@ struct TaskListView: View {
                 }
             }
             Divider()
-            Button(area.projectLists.isEmpty ? "删除清单" : "删除清单（含 \(area.projectLists.count) 个子清单）", role: .destructive) {
+            Button(area.projectLists.isEmpty ? "删除清单" : "删除清单（含 \(area.projectLists.count) 个分组）", role: .destructive) {
                 Task { await state.deleteArea(named: area.name) }
             }
         }
@@ -442,7 +442,7 @@ struct TaskListView: View {
         }
         if proj.allowsContentModifications {
             Divider()
-            Button("编辑子清单…") { state.projectListBeingEdited = proj }
+            Button("编辑分组…") { state.projectListBeingEdited = proj }
             if proj.hasArea || !areaGroups.isEmpty {
                 Menu("移动到清单") {
                     if proj.hasArea {
@@ -467,7 +467,7 @@ struct TaskListView: View {
                     Task { await state.setProjectSomeday(listID: proj.id, isSomeday: !isSomeday) }
                 }
             }
-            Button(isArchived ? "取消归档子清单" : "归档子清单") {
+            Button(isArchived ? "取消归档分组" : "归档分组") {
                 Task {
                     if isArchived {
                         await state.unarchiveProject(listID: proj.id)
@@ -477,7 +477,7 @@ struct TaskListView: View {
                 }
             }
             Divider()
-            Button("删除子清单", role: .destructive) {
+            Button("删除分组", role: .destructive) {
                 Task { await state.deleteProject(listID: proj.id) }
             }
         }
@@ -746,7 +746,7 @@ struct TaskListView: View {
         } else {
             if !projects.isEmpty {
                 HStack {
-                    Text("子清单")
+                    Text("分组")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -824,15 +824,15 @@ struct TaskListView: View {
                             openWindow(id: "main", value: WindowOpenRequest(destination: .project(proj.id)))
                         }
                         if proj.allowsContentModifications {
-                            Button("归档子清单") {
+                            Button("归档分组") {
                                 Task { await state.archiveProject(listID: proj.id) }
                             }
                             Divider()
-                            Button("编辑子清单…") {
+                            Button("编辑分组…") {
                                 state.projectListBeingEdited = proj
                             }
                             Divider()
-                            Button("删除子清单", role: .destructive) {
+                            Button("删除分组", role: .destructive) {
                                 Task { await state.deleteProject(listID: proj.id) }
                             }
                         }
@@ -867,7 +867,7 @@ struct TaskListView: View {
         } else {
             if !projects.isEmpty {
                 HStack {
-                    Text("子清单")
+                    Text("分组")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -1024,7 +1024,7 @@ struct TaskListView: View {
                                 Task { await state.setProjectSomeday(listID: proj.id, isSomeday: true) }
                             }
                             if !siblingProjects.isEmpty {
-                                Menu("合并到子清单") {
+                                Menu("合并到分组") {
                                     ForEach(siblingProjects) { target in
                                         Button(target.displayTitle) {
                                             state.requestMergeProject(sourceListID: proj.id, into: target.id)
@@ -1034,7 +1034,7 @@ struct TaskListView: View {
                             }
                         }
                         if proj.allowsContentModifications {
-                            Button(isProjArchived ? "取消归档子清单" : "归档子清单") {
+                            Button(isProjArchived ? "取消归档分组" : "归档分组") {
                                 Task {
                                     if isProjArchived {
                                         await state.unarchiveProject(listID: proj.id)
@@ -1064,11 +1064,11 @@ struct TaskListView: View {
                             }
                         }
                         if proj.allowsContentModifications {
-                            Button("编辑子清单…") {
+                            Button("编辑分组…") {
                                 state.projectListBeingEdited = proj
                             }
                             Divider()
-                            Button("删除子清单", role: .destructive) {
+                            Button("删除分组", role: .destructive) {
                                 Task { await state.deleteProject(listID: proj.id) }
                             }
                         }
@@ -1334,10 +1334,7 @@ struct TaskListView: View {
                 Task { await state.moveItem(id: item.id, toListID: targetListID) }
             },
             onMoveToUnfiled: {
-                if !state.isSelected(item.id) {
-                    state.selectSingle(id: item.id)
-                }
-                Task { await state.moveSelectedToUnfiled() }
+                Task { await state.moveTasks([item.id], to: .unfiled) }
             },
             onConvertToProject: { latest in
                 Task { _ = await state.convertReminderToProject(id: item.id, draftOverride: latest) }
@@ -1539,25 +1536,9 @@ struct TaskListView: View {
                 }
             }
             .popover(isPresented: $state.isMovePopoverForSelectionPresented, arrowEdge: .top) {
-                MovePopoverView(
-                    standaloneProjects: state.standaloneProjects,
-                    areaGroups: state.areaGroups,
-                    currentListID: selected?.listID,
-                    isCurrentlyUnfiled: selected.map { state.inboxListIDs.contains($0.listID) } ?? false,
-                    selectedCount: selectedIDs.count,
-                    onMoveToUnfiled: {
-                        Task { await state.moveSelectedToUnfiled() }
-                    },
-                    onMoveToArea: { areaName in
-                        Task { await state.moveSelected(toAreaName: areaName) }
-                    },
-                    onMoveToProject: { projListID in
-                        Task { await state.moveSelected(toListID: projListID) }
-                    },
-                    onDismiss: {
-                        state.isMovePopoverForSelectionPresented = false
-                    }
-                )
+                MovePopoverView(state: state, ids: selectedIDs) {
+                    state.isMovePopoverForSelectionPresented = false
+                }
             }
     }
 

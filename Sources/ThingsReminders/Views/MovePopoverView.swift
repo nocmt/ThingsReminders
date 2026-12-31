@@ -2,254 +2,225 @@ import SwiftUI
 import ThingsRemindersCore
 
 struct MovePopoverView: View {
-    var standaloneProjects: [ReminderList] = []
-    let areaGroups: [AreaGroup]
-    let currentListID: String?
-    var isCurrentlyUnfiled: Bool = false
-    let selectedCount: Int
-    var onMoveToUnfiled: (() -> Void)? = nil
-    let onMoveToArea: (String) -> Void
-    let onMoveToProject: (String) -> Void
+    static let width: CGFloat = 230
+    let state: AppState
+    let ids: [String]
     let onDismiss: () -> Void
 
     @State private var query = ""
-    @State private var highlightedIndex = 0
-    @State private var keyboardScrollToken = UUID()
+    @State private var highlighted: TaskLocation?
+    @State private var expanded: TaskLocation?
 
-    private enum DestinationOption: Identifiable {
-        case unfiled
-        case standaloneProject(ReminderList)
-        case area(AreaGroup)
-        case project(ReminderList)
-
-        var id: String {
-            switch self {
-            case .unfiled: return "anytime:unfiled"
-            case .standaloneProject(let p): return "standalone:\(p.id)"
-            case .area(let a): return "area:\(a.name)"
-            case .project(let p): return "project:\(p.id)"
-            }
-        }
+    private var current: TaskLocation? {
+        let locations = Set(ids.compactMap { state.reminder(for: $0).map { state.taskLocation(for: $0.listID) } })
+        return locations.count == 1 ? locations.first : nil
     }
 
-    private var filteredOptions: [DestinationOption] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        var options: [DestinationOption] = []
-
-        if onMoveToUnfiled != nil && (trimmed.isEmpty || "未分区".contains(trimmed)) {
-            options.append(.unfiled)
-        }
-
-        for proj in standaloneProjects {
-            if trimmed.isEmpty
-                || proj.displayTitle.lowercased().contains(trimmed)
-                || proj.title.lowercased().contains(trimmed) {
-                options.append(.standaloneProject(proj))
+    private var options: [MoveOption] {
+        let filter = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var rows = [MoveOption(id: .unfiled, title: "未分组", icon: "tray", writable: state.primaryInboxList != nil)]
+        rows += state.standaloneProjects.map { MoveOption(group: $0) }
+        for area in state.areaGroups {
+            let writable = area.directList?.allowsContentModifications ?? area.allowsContentModifications
+            var folder = MoveOption(id: .list(area.name), title: area.name, icon: "folder", writable: writable)
+            if filter.isEmpty && !area.projectLists.isEmpty {
+                folder.children = [MoveOption(id: folder.id, title: "未分组", icon: "tray", writable: writable)]
+                folder.children += area.projectLists.map { MoveOption(group: $0) }
+            }
+            rows.append(folder)
+            if !filter.isEmpty {
+                rows += area.projectLists.map { MoveOption(group: $0, showPath: true) }
             }
         }
-
-        for area in areaGroups {
-            let areaMatches = trimmed.isEmpty || area.name.lowercased().contains(trimmed)
-            let matchingProjects = area.projectLists.filter {
-                trimmed.isEmpty
-                    || $0.displayTitle.lowercased().contains(trimmed)
-                    || $0.title.lowercased().contains(trimmed)
-            }
-
-            if areaMatches || !matchingProjects.isEmpty {
-                options.append(.area(area))
-                for proj in matchingProjects {
-                    options.append(.project(proj))
-                }
-            }
+        guard !filter.isEmpty else { return rows }
+        let tokens = filter.split(whereSeparator: { $0.isWhitespace || $0 == "/" || $0 == "／" })
+        return rows.filter { row in
+            !tokens.isEmpty && tokens.allSatisfy { row.title.localizedStandardContains(String($0)) }
         }
-
-        return options
     }
 
     var body: some View {
-        let items = filteredOptions
-        VStack(alignment: .leading, spacing: 8) {
-            Text(selectedCount > 1 ? "移动 \(selectedCount) 项到…" : "移动到清单或子清单")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-
-            IMEAwareTextField(
-                text: $query,
-                placeholder: "筛选清单或子清单…",
-                font: .systemFont(ofSize: 12.5),
-                isBordered: true,
-                autoFocus: true,
-                onSubmit: {
-                    if items.indices.contains(highlightedIndex) {
-                        select(items[highlightedIndex])
-                    }
-                },
-                onCancel: {
-                    onDismiss()
-                },
-                onMoveUp: {
-                    if !items.isEmpty {
-                        highlightedIndex = max(0, highlightedIndex - 1)
-                        keyboardScrollToken = UUID()
-                    }
-                },
-                onMoveDown: {
-                    if !items.isEmpty {
-                        highlightedIndex = min(items.count - 1, highlightedIndex + 1)
-                        keyboardScrollToken = UUID()
-                    }
+        let rows = options
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                IMEAwareTextField(text: $query, placeholder: "搜索", font: .systemFont(ofSize: 14),
+                                  autoFocus: true, onSubmit: {
+                    guard let option = rows.first(where: { $0.id == highlighted }) else { return }
+                    if option.children.isEmpty { move(option) } else { expanded = option.id }
+                }, onCancel: onDismiss, onMoveUp: {
+                    highlighted = MoveOption.next(in: rows, from: highlighted, step: -1)
+                }, onMoveDown: {
+                    highlighted = MoveOption.next(in: rows, from: highlighted, step: 1)
+                })
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }.buttonStyle(.plain).accessibilityLabel("清除搜索")
                 }
-            )
+            }
+            .font(.system(size: 15)).padding(.horizontal, 15).frame(height: 44)
+            Divider().opacity(0.6)
+            if rows.isEmpty {
+                Text("未找到清单或分组").foregroundStyle(.secondary).frame(height: 60)
+            } else {
+                MoveRows(rows: rows, current: current, highlighted: $highlighted,
+                         expanded: $expanded, select: move)
+            }
+        }
+        .frame(width: Self.width)
+        .background(ThingsTheme.cardBackground)
+        .onChange(of: query) { _, value in
+            expanded = nil
+            highlighted = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? nil : rows.first(where: \.enabled)?.id
+        }
+        .onExitCommand(perform: onDismiss)
+    }
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 2) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, option in
-                            Button {
-                                select(option)
-                            } label: {
-                                HStack(spacing: 8) {
-                                    switch option {
-                                    case .unfiled:
-                                        Image(systemName: "tray.fill")
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(Color(hex: SmartList.anytime.accentColorHex))
-                                            .frame(width: 14)
-                                        Text("未分区")
-                                            .font(.system(size: 12.5))
-                                            .foregroundStyle(.primary)
-                                        Spacer()
-                                        if isCurrentlyUnfiled {
-                                            Image(systemName: "checkmark")
-                                                .font(.system(size: 10.5, weight: .semibold))
-                                                .foregroundStyle(ThingsTheme.accentBlue)
-                                        }
-                                    case .standaloneProject(let proj):
-                                        CircularProgressPie(
-                                            completed: 0,
-                                            total: 1,
-                                            color: Color(hex: proj.colorHex),
-                                            size: 12,
-                                            isDecorative: true
-                                        )
-                                        .frame(width: 14)
-                                        Text(proj.displayTitle)
-                                            .font(.system(size: 12.5))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Spacer()
-                                        if currentListID == proj.id {
-                                            Image(systemName: "checkmark")
-                                                .font(.system(size: 10.5, weight: .semibold))
-                                                .foregroundStyle(ThingsTheme.accentBlue)
-                                        }
-                                    case .area(let area):
-                                        Image(systemName: "folder")
-                                            .font(.system(size: 11.5))
-                                            .foregroundStyle(Color(hex: area.colorHex))
-                                            .frame(width: 14)
-                                        Text(area.name)
-                                            .font(.system(size: 12.5, weight: .medium))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Spacer()
-                                        if let directID = area.directList?.id, currentListID == directID {
-                                            Image(systemName: "checkmark")
-                                                .font(.system(size: 10.5, weight: .semibold))
-                                                .foregroundStyle(ThingsTheme.accentBlue)
-                                        }
-                                    case .project(let proj):
-                                        CircularProgressPie(
-                                            completed: 0,
-                                            total: 1,
-                                            color: Color(hex: proj.colorHex),
-                                            size: 11.5,
-                                            isDecorative: true
-                                        )
-                                        .frame(width: 14)
-                                        .padding(.leading, 14)
-                                        Text(proj.displayTitle)
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Spacer()
-                                        if currentListID == proj.id {
-                                            Image(systemName: "checkmark")
-                                                .font(.system(size: 10.5, weight: .semibold))
-                                                .foregroundStyle(ThingsTheme.accentBlue)
-                                        }
+    private func move(_ option: MoveOption) {
+        guard option.writable else { return }
+        let targets = ids
+        let alreadyHere = current == option.id
+        expanded = nil
+        onDismiss()
+        if !alreadyHere {
+            Task { await state.moveTasks(targets, to: option.id) }
+        }
+    }
+}
+
+private struct MoveOption: Identifiable {
+    let id: TaskLocation
+    let title: String
+    let icon: String
+    let writable: Bool
+    var children: [MoveOption] = []
+    var enabled: Bool { writable || !children.isEmpty }
+
+    static func next(in rows: [Self], from id: TaskLocation?, step: Int) -> TaskLocation? {
+        let choices = rows.filter(\.enabled)
+        guard let index = choices.firstIndex(where: { $0.id == id }) else {
+            return step > 0 ? choices.first?.id : choices.last?.id
+        }
+        return choices[min(max(0, index + step), choices.count - 1)].id
+    }
+}
+
+private extension MoveOption {
+    init(group: ReminderList, showPath: Bool = false) {
+        self.init(id: .group(group.id), title: showPath ? group.qualifiedDisplayTitle : group.displayTitle,
+                  icon: "line.3.horizontal", writable: group.allowsContentModifications)
+    }
+}
+
+private struct MoveRows: View {
+    let rows: [MoveOption]
+    let current: TaskLocation?
+    @Binding var highlighted: TaskLocation?
+    @Binding var expanded: TaskLocation?
+    let select: (MoveOption) -> Void
+    @State private var hovered: TaskLocation?
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(rows) { option in
+                        if option.children.isEmpty {
+                            row(option)
+                        } else {
+                            row(option)
+                                .popover(isPresented: Binding(get: { expanded == option.id }, set: {
+                                    if !$0 && expanded == option.id { expanded = nil }
+                                }), arrowEdge: .trailing) {
+                                    GroupPicker(rows: option.children, current: current, select: select) {
+                                        expanded = nil
                                     }
                                 }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(index == highlightedIndex ? ThingsTheme.selectedRowBackground : Color.clear)
-                                )
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .id(option.id)
-                            .onHover { hovering in
-                                if hovering { highlightedIndex = index }
-                            }
                         }
-                    }
-                    .appScrollBarStyle(.slimOverlay)
-                }
-                .frame(maxHeight: 260)
-                .onChange(of: keyboardScrollToken) { _, _ in
-                    if items.indices.contains(highlightedIndex) {
-                        proxy.scrollTo(items[highlightedIndex].id, anchor: .center)
-                    }
-                }
-                .onChange(of: query) { _, newValue in
-                    let targetIndex = defaultHighlightedIndex(for: items, query: newValue)
-                    highlightedIndex = targetIndex
-                    if items.indices.contains(targetIndex) {
-                        proxy.scrollTo(items[targetIndex].id, anchor: targetIndex == 0 ? .top : .center)
                     }
                 }
             }
-        }
-        .padding(12)
-        .frame(width: 260)
-        .onAppear {
-            highlightedIndex = defaultHighlightedIndex(for: items, query: query)
-        }
-        .onExitCommand {
-            onDismiss()
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: CGFloat(min(8, rows.count)) * 36)
+            .padding(5)
+            .onChange(of: highlighted) { _, id in
+                // Keyboard focus takes precedence over a stationary pointer.
+                hovered = nil
+                if let id { proxy.scrollTo(id) }
+            }
         }
     }
 
-    private func defaultHighlightedIndex(for items: [DestinationOption], query: String) -> Int {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !trimmed.isEmpty, let first = items.first else { return 0 }
-        if case .area(let firstArea) = first,
-           !firstArea.name.lowercased().contains(trimmed),
-           let projectIndex = items.firstIndex(where: { option in
-               guard case .project(let proj) = option else { return false }
-               return proj.displayTitle.lowercased().contains(trimmed)
-                   || proj.title.lowercased().contains(trimmed)
-           }) {
-            return projectIndex
+    private func row(_ option: MoveOption) -> some View {
+        let active = option.id == current || option.children.contains { $0.id == current }
+        let focused = (expanded ?? hovered ?? highlighted) == option.id
+        return Button {
+            if option.children.isEmpty { select(option) } else { expanded = option.id }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: option.icon).frame(width: 18)
+                Text(option.title).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                if !option.children.isEmpty {
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                } else if !option.enabled {
+                    Image(systemName: "lock").foregroundStyle(.secondary)
+                } else if active {
+                    Image(systemName: "checkmark")
+                }
+            }
+            .font(.system(size: 14.5))
+            .foregroundStyle(active ? ThingsTheme.accentBlue : Color.primary)
+            .padding(.horizontal, 10).frame(height: 36)
+            .background(focused ? ThingsTheme.hoverRowBackground : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
         }
-        return 0
+        .buttonStyle(.plain).disabled(!option.enabled)
+        .help(option.enabled ? option.title : "\(option.title)（不可写入）")
+        .onHover { inside in
+            if inside {
+                hovered = option.id
+                if expanded != option.id { expanded = nil }
+            } else if hovered == option.id {
+                hovered = nil
+            }
+        }
+        .task(id: hovered == option.id) {
+            guard hovered == option.id, !option.children.isEmpty else { return }
+            do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+            expanded = option.id
+        }
     }
+}
 
-    private func select(_ option: DestinationOption) {
-        switch option {
-        case .unfiled:
-            onMoveToUnfiled?()
-        case .standaloneProject(let proj):
-            onMoveToProject(proj.id)
-        case .area(let area):
-            onMoveToArea(area.name)
-        case .project(let proj):
-            onMoveToProject(proj.id)
-        }
-        onDismiss()
+private struct GroupPicker: View {
+    let rows: [MoveOption]
+    let current: TaskLocation?
+    let select: (MoveOption) -> Void
+    let back: () -> Void
+    @State private var highlighted: TaskLocation?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        MoveRows(rows: rows, current: current, highlighted: $highlighted, expanded: .constant(nil), select: select)
+            .frame(width: MovePopoverView.width)
+            .background(ThingsTheme.cardBackground)
+            .focusable().focusEffectDisabled().focused($focused)
+            .onAppear { focused = true }
+            .onMoveCommand { direction in
+                switch direction {
+                case .left: back()
+                case .up: highlighted = MoveOption.next(in: rows, from: highlighted, step: -1)
+                case .down: highlighted = MoveOption.next(in: rows, from: highlighted, step: 1)
+                default: break
+                }
+            }
+            .onKeyPress(.return) {
+                if let option = rows.first(where: { $0.id == highlighted }) { select(option) }
+                return .handled
+            }
+            .onExitCommand(perform: back)
     }
 }

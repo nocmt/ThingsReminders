@@ -164,7 +164,7 @@ private struct AppCommands: Commands {
 
             Divider()
 
-            Button("新建子清单…") {
+            Button("新建分组…") {
                 guard canRunGlobalShortcuts, let state = activeState else { return }
                 switch state.selectedDestination {
                 case .area(let areaName):
@@ -221,19 +221,19 @@ private struct AppCommands: Commands {
             }
             .disabled(!canActOnSelection)
 
-            Button("转换为子清单") {
+            Button("转换为分组") {
                 guard canActOnSelection, let state = activeState, state.activeSelectedIDs.count == 1 else { return }
                 Task { await state.convertSelectedToProject() }
             }
             .disabled(!canActOnSelection || activeState?.activeSelectedIDs.count != 1)
 
-            Button("添加子待办…") {
+            Button("添加子任务…") {
                 guard canActOnSelection, let state = activeState else { return }
                 state.requestAddSubtaskToSelected()
             }
             .disabled(!canActOnSelection)
 
-            Button("移出为独立待办") {
+            Button("移出为独立任务") {
                 guard canActOnSelection, let state = activeState else { return }
                 Task { await state.detachSelectedFromParent() }
             }
@@ -287,13 +287,13 @@ private struct AppCommands: Commands {
             }
             .disabled(!canActOnSelection)
 
-            Button("移动到列表…") {
+            Button("移动到…") {
                 guard canActOnSelection, let state = activeState else { return }
                 state.isMovePopoverForSelectionPresented = true
             }
             .disabled(!canActOnSelection)
 
-            Button("显示所在列表") {
+            Button("显示所在清单") {
                 guard canRunGlobalShortcuts, let state = activeState else { return }
                 state.showSelectedInParentList()
             }

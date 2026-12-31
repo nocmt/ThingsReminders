@@ -911,7 +911,7 @@ public final class AppState {
     }
 
     /// Lists that act as the uncategorized Inbox pool: automatically the system default
-    /// plain list plus any plain list named "收件箱" / "Inbox". Project lists (`分区/项目`)
+    /// plain list plus any plain list named "收件箱" / "Inbox". Project lists (`清单/分组`)
     /// and unrelated categorized Areas are never hijacked as Inbox.
     public var inboxListIDs: Set<String> {
         let currentLists = lists
@@ -1288,7 +1288,7 @@ public final class AppState {
             reminders.append(created)
             bridge.collapsedSubtaskParentIDs.remove(parent.id)
             errorMessage = nil
-            let msg = "已添加子待办「\(cleanTitle)」"
+            let msg = "已添加子任务「\(cleanTitle)」"
             recordUndo(description: msg, snapshots: [UndoSnapshot(previous: nil, after: created)])
             showToast(UndoToast(message: msg, canUndo: true))
             return created
@@ -1330,8 +1330,8 @@ public final class AppState {
             if !snapshots.isEmpty {
                 bridge.collapsedSubtaskParentIDs.remove(parent.id)
                 let msg = snapshots.count == 1
-                    ? "已设为「\(parent.title)」的子待办"
-                    : "已将 \(snapshots.count) 项设为「\(parent.title)」的子待办"
+                    ? "已设为「\(parent.title)」的子任务"
+                    : "已将 \(snapshots.count) 项设为「\(parent.title)」的子任务"
                 recordUndo(description: msg, snapshots: snapshots)
                 showToast(UndoToast(message: msg, canUndo: true))
             }
@@ -1346,7 +1346,7 @@ public final class AppState {
                 }
             }
             if !snapshots.isEmpty {
-                let msg = snapshots.count == 1 ? "已移出为独立待办" : "已将 \(snapshots.count) 项移出为独立待办"
+                let msg = snapshots.count == 1 ? "已移出为独立任务" : "已将 \(snapshots.count) 项移出为独立任务"
                 recordUndo(description: msg, snapshots: snapshots)
                 showToast(UndoToast(message: msg, canUndo: true))
             }
@@ -1469,7 +1469,7 @@ public final class AppState {
         return result
     }
 
-    // MARK: - Areas & Projects (Pure-Text "分区/项目", "项目/独立项目" & "已归档/..." Native Lists)
+    // MARK: - Areas & Projects (Pure-Text "清单/分组", "项目/独立项目" & "已归档/..." Native Lists)
 
     private func ensureAreaGroupCaches() {
         _ = lists
@@ -2170,7 +2170,7 @@ public final class AppState {
                 }
             }
             if moved > 0 {
-                let msg = "已移动 \(moved) 项到「未分区」"
+                let msg = "已移动 \(moved) 项到「未分组」"
                 recordUndo(description: msg, snapshots: snapshots)
                 showToast(UndoToast(message: msg, canUndo: true))
             }
@@ -2335,7 +2335,7 @@ public final class AppState {
                 }
             }
             if moved > 0 {
-                let msg = "已移动 \(moved) 项到分区「\(areaName)」"
+                let msg = "已移动 \(moved) 项到清单「\(areaName)」"
                 recordUndo(description: msg, snapshots: snapshots)
                 showToast(UndoToast(message: msg, canUndo: true))
             }
@@ -2370,7 +2370,7 @@ public final class AppState {
                 }
             }
             if moved > 0 {
-                let msg = "已移动 \(moved) 项到项目「\(target.displayTitle)」"
+                let msg = "已移动 \(moved) 项到分组「\(target.displayTitle)」"
                 recordUndo(description: msg, snapshots: snapshots)
                 showToast(UndoToast(message: msg, canUndo: true))
             }
@@ -2405,7 +2405,7 @@ public final class AppState {
         case .smart(.tagged): return selectedTagFilter.map { "#" + $0 } ?? "所有任务"
         case .smart(let smart): return smart.title
         case .area(let areaName): return areaName
-        case .project(let listID): return list(for: listID)?.displayTitle ?? "项目"
+        case .project(let listID): return list(for: listID)?.displayTitle ?? "分组"
         }
     }
 
@@ -2420,7 +2420,7 @@ public final class AppState {
     public var currentEmptyMessage: String {
         switch selectedDestination {
         case .smart(let smart): return smart.emptyMessage
-        case .area: return "此清单暂无子清单或任务"
+        case .area: return "此清单暂无分组或任务"
         case .project: return "此清单暂无任务"
         }
     }
@@ -2743,7 +2743,7 @@ public final class AppState {
             sections.append(
                 ReminderSection(
                     id: "anytime:unfiled",
-                    title: "未分区",
+                    title: "未分组",
                     accentHex: SmartList.anytime.accentColorHex,
                     listID: nil,
                     items: applyManualTaskOrder(unfiledItems, bucketKey: SidebarDestination.smart(.anytime).id)
@@ -3265,7 +3265,7 @@ public final class AppState {
                     .destination(
                         .project(proj.id),
                         title: proj.displayTitle,
-                        subtitle: proj.hasArea ? "子清单 · \(proj.areaName)" : "独立清单",
+                        subtitle: proj.hasArea ? "分组 · \(proj.areaName)" : "独立清单",
                         colorHex: proj.colorHex,
                         systemImage: "circle.dotted"
                     )
@@ -3282,7 +3282,7 @@ public final class AppState {
                         .destination(
                             .project(proj.id),
                             title: proj.displayTitle,
-                            subtitle: proj.hasArea ? "某天 · \(proj.areaName)" : "某天 · 项目",
+                            subtitle: proj.hasArea ? "某天 · \(proj.areaName)" : "某天 · 分组",
                             colorHex: SmartList.someday.accentColorHex,
                             systemImage: "circle.dashed"
                         )
@@ -3294,7 +3294,7 @@ public final class AppState {
                     .destination(
                         .area(area.name),
                         title: area.name,
-                        subtitle: "已归档分区",
+                        subtitle: "已归档清单",
                         colorHex: area.colorHex,
                         systemImage: "archivebox"
                     )
@@ -3308,7 +3308,7 @@ public final class AppState {
                         .destination(
                             .project(proj.id),
                             title: proj.displayTitle,
-                            subtitle: proj.hasArea ? "已归档项目 · \(proj.areaName)" : "已归档项目",
+                            subtitle: proj.hasArea ? "已归档分组 · \(proj.areaName)" : "已归档分组",
                             colorHex: proj.colorHex,
                             systemImage: "archivebox"
                         )
@@ -3366,7 +3366,7 @@ public final class AppState {
         let parentList = list(for: item.listID)
         return .reminder(
             item,
-            listTitle: parentList?.qualifiedDisplayTitle ?? "提醒事项",
+            listTitle: parentList.map { locationTitle(taskLocation(for: $0.id)) } ?? "提醒事项",
             listColorHex: parentList?.colorHex ?? "#509CFF"
         )
     }
@@ -3961,21 +3961,28 @@ public final class AppState {
         await moveToTrash(activeSelectedIDs)
     }
 
-    /// Moving to the unfiled group changes the list without resetting scheduling metadata.
+    /// Keep the original task IDs even if the selection changes while creating a list.
+    public func moveTasks(_ ids: [String], to location: TaskLocation) async {
+        guard !ids.isEmpty, ids.allSatisfy({ id in
+            guard let item = reminder(for: id) else { return false }
+            return list(for: item.listID)?.allowsContentModifications == true
+        }) else { return }
+        guard let target = await resolveTaskLocation(location) else { return }
+        await moveTasks(ids, toListID: target.id)
+    }
+
     public func moveSelectedToUnfiled() async {
-        guard let target = primaryInboxList else {
-            errorMessage = "没有可写入的未分区清单"
-            return
-        }
-        await moveSelected(toListID: target.id)
+        await moveTasks(activeSelectedIDs, to: .unfiled)
     }
 
     public func moveSelected(toListID: String) async {
-        let targets = activeSelectedIDs
-        guard !targets.isEmpty else { return }
-        let targetList = list(for: toListID)
+        await moveTasks(activeSelectedIDs, toListID: toListID)
+    }
+
+    private func moveTasks(_ targets: [String], toListID: String) async {
+        guard !targets.isEmpty, list(for: toListID)?.allowsContentModifications == true else { return }
         let isTargetCategorized = !inboxListIDs.contains(toListID)
-        let targetName = isTargetCategorized ? (targetList?.qualifiedDisplayTitle ?? "目标列表") : "未分区"
+        let targetName = locationTitle(taskLocation(for: toListID))
         let targetSet = Set(targets)
         var snapshots: [UndoSnapshot] = []
         for id in targets {
@@ -4004,8 +4011,7 @@ public final class AppState {
     }
 
     public func moveSelected(toAreaName areaName: String) async {
-        guard let direct = await ensureDirectList(forArea: areaName) else { return }
-        await moveSelected(toListID: direct.id)
+        await moveTasks(activeSelectedIDs, to: .list(areaName))
     }
 
     public func moveSelectedToInbox() async {
@@ -4036,19 +4042,19 @@ public final class AppState {
             }
         }
         if !snapshots.isEmpty {
-            let msg = "已移动 \(snapshots.count) 项到「未分区」"
+            let msg = "已移动 \(snapshots.count) 项到「未分组」"
             recordUndo(description: msg, snapshots: snapshots)
             showToast(UndoToast(message: msg, canUndo: true))
         }
     }
 
-    // MARK: - Area & Project List Mutations ("分区/项目" & "已归档/分区/项目")
+    // MARK: - Area & Project List Mutations ("清单/分组" & "已归档/清单/分组")
 
     public func ensureDirectList(forArea areaName: String, preferredColorHex: String? = nil) async -> ReminderList? {
         let clean = ReminderList.sanitizedAreaName(areaName)
         guard !clean.isEmpty else { return nil }
         if Self.reservedAreaNames.contains(clean.lowercased()) {
-            errorMessage = "分区名称不能使用保留名称「\(clean)」。"
+            errorMessage = "清单名称不能使用保留名称「\(clean)」。"
             return nil
         }
         if let group = areaGroup(named: clean) {
@@ -4113,7 +4119,7 @@ public final class AppState {
         let clean = ReminderList.sanitizedAreaName(name)
         guard !clean.isEmpty else { return }
         if Self.reservedAreaNames.contains(clean.lowercased()) {
-            errorMessage = "不能创建名为「\(clean)」的分区，该名称为系统保留名称。"
+            errorMessage = "不能创建名为「\(clean)」的清单，该名称为系统保留名称。"
             return
         }
         if let existing = areaGroup(named: clean) {
@@ -4141,12 +4147,12 @@ public final class AppState {
         let cleanNew = ReminderList.sanitizedAreaName(newName)
         guard !cleanNew.isEmpty, let group = areaGroup(named: oldName) else { return }
         if Self.reservedAreaNames.contains(cleanNew.lowercased()) {
-            errorMessage = "分区名称不能改为保留名称「\(cleanNew)」。"
+            errorMessage = "清单名称不能改为保留名称「\(cleanNew)」。"
             return
         }
         let isSameArea = (cleanNew.caseInsensitiveCompare(group.name) == .orderedSame)
         if !isSameArea, areaGroup(named: cleanNew) != nil {
-            errorMessage = "已存在名为「\(cleanNew)」的分区，无法重命名覆盖。"
+            errorMessage = "已存在名为「\(cleanNew)」的清单，无法重命名覆盖。"
             return
         }
 
@@ -4241,12 +4247,12 @@ public final class AppState {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else { return }
         if !cleanArea.isEmpty && Self.reservedAreaNames.contains(cleanArea.lowercased()) {
-            errorMessage = "项目不能创建在保留名称「\(cleanArea)」下。"
+            errorMessage = "分组不能创建在保留名称「\(cleanArea)」下。"
             return
         }
         let fullTitle = ReminderList.formattedProjectListTitle(area: cleanArea, project: cleanTitle)
         if lists.contains(where: { $0.title.caseInsensitiveCompare(fullTitle) == .orderedSame }) {
-            errorMessage = "已存在同名子清单「\(fullTitle)」。"
+            errorMessage = "已存在同名分组「\(fullTitle)」。"
             return
         }
         let existingGroup = cleanArea.isEmpty ? nil : areaGroup(named: cleanArea)
@@ -4269,7 +4275,7 @@ public final class AppState {
             }
             selectedDestination = .project(created.id)
             errorMessage = nil
-            let toastMsg = cleanArea.isEmpty ? "已创建独立清单「\(cleanTitle)」" : "已创建子清单「\(fullTitle)」"
+            let toastMsg = cleanArea.isEmpty ? "已创建独立清单「\(cleanTitle)」" : "已创建分组「\(fullTitle)」"
             showToast(UndoToast(message: toastMsg))
         } catch {
             errorMessage = error.localizedDescription
@@ -4282,7 +4288,7 @@ public final class AppState {
         guard !cleanTitle.isEmpty else { return }
         let fullTitle = ReminderList.formattedProjectListTitle(area: existing.areaName, project: cleanTitle, archived: existing.isArchived, someday: existing.isSomeday)
         if lists.contains(where: { $0.id != listID && $0.title.caseInsensitiveCompare(fullTitle) == .orderedSame }) {
-            errorMessage = "已存在同名子清单「\(fullTitle)」。"
+            errorMessage = "已存在同名分组「\(fullTitle)」。"
             return
         }
         let resolvedColor = colorHex ?? existing.colorHex
@@ -4296,7 +4302,7 @@ public final class AppState {
             guard existing.hasArea else { return }
             let fullTitle = ReminderList.formattedProjectListTitle(area: "", project: existing.displayTitle, archived: existing.isArchived, someday: existing.isSomeday)
             if lists.contains(where: { $0.id != listID && $0.title.caseInsensitiveCompare(fullTitle) == .orderedSame }) {
-                errorMessage = "已存在同名无分区项目「\(fullTitle)」。"
+                errorMessage = "已存在同名独立清单「\(fullTitle)」。"
                 return
             }
             await renameList(id: listID, title: fullTitle, colorHex: existing.colorHex)
@@ -4306,18 +4312,18 @@ public final class AppState {
                     oldOrder.removeAll { $0 == listID }
                     bridge.manualProjectOrderByArea[oldKey] = oldOrder.isEmpty ? nil : oldOrder
                 }
-                showToast(UndoToast(message: "已将项目「\(existing.displayTitle)」移出分区"))
+                showToast(UndoToast(message: "已将分组「\(existing.displayTitle)」移出清单"))
             }
             return
         }
         guard cleanTarget.caseInsensitiveCompare(existing.areaName) != .orderedSame else { return }
         if Self.reservedAreaNames.contains(cleanTarget.lowercased()) {
-            errorMessage = "不能将项目移动到保留名称「\(cleanTarget)」下。"
+            errorMessage = "不能将分组移动到保留名称「\(cleanTarget)」下。"
             return
         }
         let fullTitle = ReminderList.formattedProjectListTitle(area: cleanTarget, project: existing.displayTitle, archived: existing.isArchived, someday: existing.isSomeday)
         if lists.contains(where: { $0.id != listID && $0.title.caseInsensitiveCompare(fullTitle) == .orderedSame }) {
-            errorMessage = "目标分区已存在同名项目「\(fullTitle)」。"
+            errorMessage = "目标清单中已存在同名分组「\(fullTitle)」。"
             return
         }
         let resolvedColor = areaGroup(named: cleanTarget)?.colorHex ?? existing.colorHex
@@ -4328,7 +4334,7 @@ public final class AppState {
                 oldOrder.removeAll { $0 == listID }
                 bridge.manualProjectOrderByArea[oldKey] = oldOrder.isEmpty ? nil : oldOrder
             }
-            showToast(UndoToast(message: "已移动项目到「\(fullTitle)」"))
+            showToast(UndoToast(message: "已移动分组到「\(fullTitle)」"))
         }
     }
 
@@ -4366,7 +4372,7 @@ public final class AppState {
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let baseTitle = sanitizedBase.isEmpty ? "未命名项目" : sanitizedBase
+        let baseTitle = sanitizedBase.isEmpty ? "未命名分组" : sanitizedBase
 
         var candidateTitle = baseTitle
         var fullTitle = ReminderList.formattedProjectListTitle(
@@ -4532,13 +4538,13 @@ public final class AppState {
                 self.selectedDestination = previousDestination
                 self.selectSingle(id: restored.id)
                 self.errorMessage = nil
-                self.showToast(UndoToast(message: "已撤销转换为项目「\(finalProjectTitle)」"))
+                self.showToast(UndoToast(message: "已撤销转换为分组「\(finalProjectTitle)」"))
             } catch {
                 self.errorMessage = error.localizedDescription
                 await self.refresh()
             }
         }
-        showToast(UndoToast(message: "已转换为项目「\(finalProjectTitle)」", canUndo: true), preserveCustomUndo: true)
+        showToast(UndoToast(message: "已转换为分组「\(finalProjectTitle)」", canUndo: true), preserveCustomUndo: true)
         return createdList
     }
 
@@ -4558,7 +4564,7 @@ public final class AppState {
             ? ReminderList.somedayTitle(for: proj.title)
             : ReminderList.activeTitle(for: proj.title)
         if lists.contains(where: { $0.id != proj.id && $0.title.caseInsensitiveCompare(nextTitle) == .orderedSame }) {
-            errorMessage = "已存在同名子清单「\(nextTitle)」。"
+            errorMessage = "已存在同名分组「\(nextTitle)」。"
             return
         }
 
@@ -4583,7 +4589,7 @@ public final class AppState {
         pendingCustomUndo = { [weak self] in
             await self?.setProjectSomeday(listID: targetID, isSomeday: !isSomeday)
         }
-        let msg = isSomeday ? "已将项目「\(title)」移到「某天」" : "已将项目「\(title)」移出「某天」"
+        let msg = isSomeday ? "已将分组「\(title)」移到「某天」" : "已将分组「\(title)」移出「某天」"
         showToast(UndoToast(message: msg, canUndo: true), preserveCustomUndo: true)
     }
 
@@ -4653,9 +4659,9 @@ public final class AppState {
         let targetName = group.name
         let undoIDs = relocatedIDs
         pendingCustomUndo = { [weak self] in
-            await self?.unarchiveSpecificLists(ids: undoIDs, toastMessage: "已恢复归档分区「\(targetName)」")
+            await self?.unarchiveSpecificLists(ids: undoIDs, toastMessage: "已恢复归档清单「\(targetName)」")
         }
-        showToast(UndoToast(message: "已归档分区「\(targetName)」", canUndo: true), preserveCustomUndo: true)
+        showToast(UndoToast(message: "已归档清单「\(targetName)」", canUndo: true), preserveCustomUndo: true)
     }
 
     public func unarchiveArea(named areaName: String) async {
@@ -4689,7 +4695,7 @@ public final class AppState {
                 }
             }
             errorMessage = nil
-            showToast(UndoToast(message: "已取消归档分区「\(group.name)」"))
+            showToast(UndoToast(message: "已取消归档清单「\(group.name)」"))
         } catch {
             let failureMessage = error.localizedDescription
             await refresh()
@@ -4705,7 +4711,7 @@ public final class AppState {
         }
         let nextTitle = ReminderList.archivedTitle(for: proj.title)
         if lists.contains(where: { $0.id != proj.id && $0.title.caseInsensitiveCompare(nextTitle) == .orderedSame }) {
-            errorMessage = "已存在同名归档项目「\(nextTitle)」。"
+            errorMessage = "已存在同名归档分组「\(nextTitle)」。"
             return
         }
 
@@ -4727,9 +4733,9 @@ public final class AppState {
         let targetID = relocated.id
         let title = proj.displayTitle
         pendingCustomUndo = { [weak self] in
-            await self?.unarchiveSpecificLists(ids: [targetID], toastMessage: "已恢复归档项目「\(title)」")
+            await self?.unarchiveSpecificLists(ids: [targetID], toastMessage: "已恢复归档分组「\(title)」")
         }
-        showToast(UndoToast(message: "已归档项目「\(title)」", canUndo: true), preserveCustomUndo: true)
+        showToast(UndoToast(message: "已归档分组「\(title)」", canUndo: true), preserveCustomUndo: true)
     }
 
     public func relocateAllArchivedListsToBottom() async {
@@ -4799,7 +4805,7 @@ public final class AppState {
                 }
             }
             errorMessage = nil
-            showToast(UndoToast(message: "已取消归档项目「\(proj.displayTitle)」"))
+            showToast(UndoToast(message: "已取消归档分组「\(proj.displayTitle)」"))
         } catch {
             let failureMessage = error.localizedDescription
             await refresh()
@@ -4876,7 +4882,7 @@ public final class AppState {
                     reminders[idx] = saved
                 }
             } catch {
-                let failureMessage = "合并失败，已中止且未删除原项目：\(error.localizedDescription)"
+                let failureMessage = "合并失败，已中止且未删除原分组：\(error.localizedDescription)"
                 await refresh()
                 errorMessage = failureMessage
                 return
@@ -5064,7 +5070,7 @@ public final class AppState {
                 }
             }
             if !snapshots.isEmpty {
-                let msg = "已移动 \(snapshots.count) 项到项目「\(proj.displayTitle)」"
+                let msg = "已移动 \(snapshots.count) 项到分组「\(proj.displayTitle)」"
                 recordUndo(description: msg, snapshots: snapshots)
                 showToast(UndoToast(message: msg, canUndo: true))
             }
@@ -5151,7 +5157,7 @@ public final class AppState {
                 }
             }
             if !snapshots.isEmpty {
-                let msg = "已移动 \(snapshots.count) 项到「未分区」"
+                let msg = "已移动 \(snapshots.count) 项到「未分组」"
                 recordUndo(description: msg, snapshots: snapshots)
                 showToast(UndoToast(message: msg, canUndo: true))
             }
@@ -5258,11 +5264,20 @@ public final class AppState {
 
     // MARK: - Mutations
 
-    public func locationTitle(_ location: TaskLocation) -> String {
+    /// Display the unfiled pool consistently, regardless of the native default list's name.
+    public func taskLocation(for listID: String) -> TaskLocation {
+        if inboxListIDs.contains(listID) { return .unfiled }
+        if let list = list(for: listID), !list.isProjectList { return .list(list.areaName) }
+        return .group(listID)
+    }
+
+    public func locationTitle(_ location: TaskLocation, compact: Bool = false) -> String {
         switch location {
-        case .unfiled: return "未分区"
+        case .unfiled: return "未分组"
         case .list(let name): return name
-        case .group(let id): return list(for: id)?.qualifiedDisplayTitle ?? "清单已移除"
+        case .group(let id):
+            guard let list = list(for: id) else { return "清单已移除" }
+            return compact ? list.displayTitle : list.qualifiedDisplayTitle
         }
     }
 
@@ -5271,17 +5286,25 @@ public final class AppState {
         switch location {
         case .unfiled:
             guard let unfiled = primaryInboxList else {
-                errorMessage = "没有可用的未分区清单，请选择任务所属的清单"
+                errorMessage = "无法写入默认清单，请选择其他清单"
                 return nil
             }
             target = unfiled
         case .list(let name):
-            guard areaGroups.contains(where: { $0.name == name }) else {
+            guard let area = areaGroups.first(where: { $0.name == name }) else {
                 errorMessage = "清单已移除或归档，请重新选择"
                 return nil
             }
-            guard let direct = await ensureDirectList(forArea: name) else { return nil }
-            target = direct
+            if let direct = area.directList {
+                target = direct
+            } else {
+                guard area.allowsContentModifications else {
+                    errorMessage = RemindersStoreError.listNotModifiable.localizedDescription
+                    return nil
+                }
+                guard let direct = await ensureDirectList(forArea: name) else { return nil }
+                target = direct
+            }
         case .group(let id):
             target = projectList(for: id)
         }
@@ -5322,7 +5345,7 @@ public final class AppState {
                 selectSingle(id: item.id)
             }
             errorMessage = nil
-            let message = "已添加到「\(target.qualifiedDisplayTitle)」"
+            let message = "已添加到「\(locationTitle(taskLocation(for: target.id)))」"
             recordUndo(description: message, snapshots: [UndoSnapshot(previous: nil, after: item)])
             showToast(UndoToast(message: message, canUndo: true))
             return true
@@ -5423,7 +5446,7 @@ public final class AppState {
             reminders.insert(created, at: 0)
             selectedReminderID = created.id
             errorMessage = nil
-            let listLabel = list(for: created.listID)?.qualifiedDisplayTitle ?? "提醒事项"
+            let listLabel = locationTitle(taskLocation(for: created.listID))
             let msg = "已添加到「\(listLabel)」"
             recordUndo(description: msg, snapshots: [UndoSnapshot(previous: nil, after: created)])
             showToast(UndoToast(message: msg, canUndo: true))
@@ -5602,7 +5625,7 @@ public final class AppState {
     public func moveItem(id: String, toListID: String) async {
         guard var item = reminder(for: id), item.listID != toListID else { return }
         let previous = item
-        let targetName = list(for: toListID)?.qualifiedDisplayTitle ?? "目标列表"
+        let targetName = locationTitle(taskLocation(for: toListID))
         let isTargetCategorized = !inboxListIDs.contains(toListID)
         item.listID = toListID
         if isTargetCategorized {
@@ -5701,7 +5724,7 @@ public final class AppState {
     public func restoreFromTrash(_ entry: TrashEntry) async {
         guard await changeTrashState(entry, trashed: false) else { return }
         discardTrashHistory(entry)
-        showToast(UndoToast(message: "已还原到「\(list(for: entry.item.listID)?.qualifiedDisplayTitle ?? "原清单")」", canUndo: false))
+        showToast(UndoToast(message: "已还原到「\(locationTitle(taskLocation(for: entry.item.listID)))」", canUndo: false))
     }
 
     public func permanentlyDelete(_ entry: TrashEntry) async {

@@ -180,8 +180,8 @@ struct PriorityMatrixView<Editor: View>: View {
                     .foregroundStyle(item.isCompleted ? .secondary : .primary)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    if let list {
-                        Text(list.qualifiedDisplayTitle).foregroundStyle(.secondary)
+                    if list != nil {
+                        Text(state.locationTitle(state.taskLocation(for: item.listID))).foregroundStyle(.secondary)
                     }
                     if let badge {
                         Text(badge.text)
