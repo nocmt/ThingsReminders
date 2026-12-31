@@ -4,7 +4,8 @@ import ThingsRemindersCore
 
 struct MainSplitView: View {
     @Bindable var state: AppState
-    @State private var sidebarWidth: CGFloat = 239
+    @State private var draggingWidth: CGFloat?
+    private var sidebarWidth: CGFloat { draggingWidth ?? state.bridge.sidebarWidth }
     @State private var dragStartWidth: CGFloat?
     @State private var isHoveringDivider = false
     @State private var keyMonitor: KeyboardShortcutMonitor?
@@ -151,9 +152,11 @@ struct MainSplitView: View {
                                 if dragStartWidth == nil {
                                     dragStartWidth = base
                                 }
-                                sidebarWidth = min(320, max(200, base + value.translation.width))
+                                draggingWidth = min(320, max(200, base + value.translation.width))
                             }
                             .onEnded { _ in
+                                if let draggingWidth { state.bridge.sidebarWidth = draggingWidth }
+                                draggingWidth = nil
                                 dragStartWidth = nil
                             }
                     )

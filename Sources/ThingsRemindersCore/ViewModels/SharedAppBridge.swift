@@ -1,17 +1,33 @@
 import Foundation
 import Observation
 
-/// Pure in-memory session state shared across open windows.
-/// No persistent data is stored locally; all domain data lives in Apple Reminders.
+/// Windows share a session and a small set of portable workspace preferences.
 @MainActor
 @Observable
 public final class SharedAppBridge {
     public var copiedReminderIDs: [String] = []
     public var activeDragKind: DragKind?
-    public var collapsedAreaIDs: Set<String> = []
+    public var collapsedAreaIDs: Set<String> {
+        get { preferences.collapsedAreaIDs }
+        set { preferences.collapsedAreaIDs = newValue }
+    }
     public var collapsedSubtaskParentIDs: Set<String> = []
-    public var isArchivedSectionExpanded: Bool = false
-    public var manualAreaOrder: [String] = []
+    public var isArchivedSectionExpanded: Bool {
+        get { preferences.isArchivedSectionExpanded }
+        set { preferences.isArchivedSectionExpanded = newValue }
+    }
+    public var manualAreaOrder: [String] {
+        get { preferences.manualAreaOrder }
+        set { preferences.manualAreaOrder = newValue }
+    }
+    public var showCompletedInUserList: Bool {
+        get { preferences.showCompletedInUserList }
+        set { preferences.showCompletedInUserList = newValue }
+    }
+    public var sidebarWidth: Double {
+        get { min(320, max(200, preferences.sidebarWidth)) }
+        set { preferences.sidebarWidth = min(320, max(200, newValue)) }
+    }
     public var manualProjectOrderByArea: [String: [String]] = [:]
     public var manualTaskOrderByBucket: [String: [String]] = [:]
     public var cachedLists: [ReminderList] = []
@@ -24,16 +40,11 @@ public final class SharedAppBridge {
     public var activeWindowIDs: Set<UUID> = []
     @ObservationIgnored public var onTodayBadgeCountChanged: (@MainActor (Int) -> Void)?
 
-    public var globalQuickEntryHotkey: GlobalQuickEntryHotkey = .controlOptionSpace
+    public var globalQuickEntryHotkey: GlobalQuickEntryHotkey {
+        preferences.globalQuickEntryHotkey ?? .controlOptionSpace
+    }
     public var globalQuickEntryRegistrationError: String?
-    public var configSyncError: String?
-    @ObservationIgnored public var configReminderID: String?
-    @ObservationIgnored public var configReminderListID: String?
-    @ObservationIgnored public var configReminderNotesBody: String?
-    @ObservationIgnored public var isSavingConfig: Bool = false
-    @ObservationIgnored public var configSaveGeneration: UInt64 = 0
     @ObservationIgnored public var onGlobalQuickEntryHotkeyChanged: (@MainActor (GlobalQuickEntryHotkey) -> Void)?
-    @ObservationIgnored public var onPersistGlobalQuickEntryHotkey: (@MainActor (GlobalQuickEntryHotkey) -> Void)?
     @ObservationIgnored public var onRequestGlobalQuickEntry: (@MainActor () -> Void)?
 
     public var currentAppVersion: String = "1.0.0"
@@ -57,7 +68,46 @@ public final class SharedAppBridge {
     public var cachedEventRangeStart: Date?
     public var cachedEventRangeEnd: Date?
 
-    public init() {}
+    public static let documentsPreferencesURL = URL.documentsDirectory
+        .appending(path: "ThingsReminders", directoryHint: .isDirectory)
+        .appending(path: "preferences.json")
+
+    public private(set) var preferencesError: String?
+    @ObservationIgnored private let preferencesFile: WorkspacePreferencesFile?
+    @ObservationIgnored private var lastSaved = WorkspacePreferences()
+    @ObservationIgnored private var applyingPreferences = false
+    private var preferences = WorkspacePreferences() {
+        didSet {
+            guard !applyingPreferences, oldValue != preferences else { return }
+            syncPreferences()
+        }
+    }
+
+    /// Tests and previews have no filesystem side effects unless given a file.
+    public init(preferencesURL: URL? = nil) {
+        preferencesFile = preferencesURL.map(WorkspacePreferencesFile.init)
+        syncPreferences()
+    }
+
+    public func syncPreferences() {
+        guard let preferencesFile else { return }
+        do {
+            let merged = try preferencesFile.update(from: lastSaved, to: preferences)
+            lastSaved = merged
+            if merged != preferences {
+                let oldShortcut = globalQuickEntryHotkey
+                applyingPreferences = true
+                preferences = merged
+                applyingPreferences = false
+                if oldShortcut != globalQuickEntryHotkey {
+                    onGlobalQuickEntryHotkeyChanged?(globalQuickEntryHotkey)
+                }
+            }
+            preferencesError = nil
+        } catch {
+            preferencesError = "无法读写“文稿/ThingsReminders/preferences.json”。\(error.localizedDescription)"
+        }
+    }
 
     public func updateTodayBadgeCount(_ count: Int) {
         let clamped = max(0, count)
@@ -67,32 +117,18 @@ public final class SharedAppBridge {
     }
 
     public func setGlobalQuickEntryHotkey(_ hotkey: GlobalQuickEntryHotkey) {
-        guard globalQuickEntryHotkey != hotkey else { return }
-        globalQuickEntryHotkey = hotkey
-        onGlobalQuickEntryHotkeyChanged?(hotkey)
-        onPersistGlobalQuickEntryHotkey?(hotkey)
-    }
-
-    public func applyPersistedGlobalQuickEntryHotkey(_ hotkey: GlobalQuickEntryHotkey) {
-        guard globalQuickEntryHotkey != hotkey else { return }
-        globalQuickEntryHotkey = hotkey
-        onGlobalQuickEntryHotkeyChanged?(hotkey)
-    }
-
-    public func pruneCollapsedAreas(validAreaNames: Set<String>) {
-        let validLowercased = Set(validAreaNames.map { $0.lowercased() })
-        let filtered = collapsedAreaIDs.filter { validLowercased.contains($0.lowercased()) }
-        if filtered != collapsedAreaIDs {
-            collapsedAreaIDs = filtered
+        let old = globalQuickEntryHotkey
+        preferences.globalQuickEntryHotkey = hotkey
+        if old != globalQuickEntryHotkey {
+            onGlobalQuickEntryHotkeyChanged?(globalQuickEntryHotkey)
         }
     }
 
-    public func pruneManualAreaOrder(validAreaNames: Set<String>) {
-        let validLowercased = Set(validAreaNames.map { $0.lowercased() })
-        let filtered = manualAreaOrder.filter { validLowercased.contains($0.lowercased()) }
-        if filtered != manualAreaOrder {
-            manualAreaOrder = filtered
-        }
+    /// Import a legacy configuration once without modifying its reminder.
+    public func importLegacyHotkey(_ config: ReminderItem?) {
+        guard preferences.globalQuickEntryHotkey == nil,
+              let hotkey = AppConfigCodec.parseHotkey(from: config?.notesBody) else { return }
+        setGlobalQuickEntryHotkey(hotkey)
     }
 
     public func pruneManualProjectOrder(validProjectIDsByArea: [String: Set<String>]) {

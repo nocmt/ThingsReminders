@@ -73,7 +73,6 @@ final class GlobalQuickEntryController: NSObject, NSWindowDelegate {
     private var panel: QuickEntryPanel?
     private var previousFrontmostApp: NSRunningApplication?
     private var launchObserverToken: NSObjectProtocol?
-    private var persistTask: Task<Void, Never>?
     private var panelSessionGeneration: UInt64 = 0
     private var isStarted: Bool = false
 
@@ -92,9 +91,6 @@ final class GlobalQuickEntryController: NSObject, NSWindowDelegate {
         }
         bridge.onGlobalQuickEntryHotkeyChanged = { [weak self] hotkey in
             self?.applyHotkey(hotkey)
-        }
-        bridge.onPersistGlobalQuickEntryHotkey = { [weak self] hotkey in
-            self?.persistHotkey(hotkey)
         }
         bridge.onRequestGlobalQuickEntry = { [weak self] in
             self?.showPanel()
@@ -120,19 +116,9 @@ final class GlobalQuickEntryController: NSObject, NSWindowDelegate {
         do {
             let fetched = try await store.fetchAllReminders()
             let partitioned = AppConfigCodec.partition(fetched)
-            RemindersAppConfigStore.applyFetchedConfig(partitioned.configReminder, to: bridge)
+            bridge.importLegacyHotkey(partitioned.configReminder)
         } catch {
             // Leave the default shortcut active if background read fails.
-        }
-    }
-
-    private func persistHotkey(_ hotkey: GlobalQuickEntryHotkey) {
-        let store = self.store
-        let bridge = self.bridge
-        let prior = persistTask
-        persistTask = Task { @MainActor in
-            await prior?.value
-            await RemindersAppConfigStore.saveGlobalQuickEntryHotkey(hotkey, store: store, bridge: bridge)
         }
     }
 

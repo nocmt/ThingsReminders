@@ -1160,7 +1160,7 @@ struct LogbookArchiveImportTests {
         #expect(win2.areaGroup(named: "工作")?.projectLists.map(\.id) == ["p2", "p1", "p3"])
     }
 
-    @Test func globalQuickEntryHotkeyPersistsInRemindersHidesFromAllViewsAndSyncsAcrossRestarts() async {
+    @Test func legacyHotkeyIsImportedOnceAndHiddenFromAllViews() async throws {
         // 1. Codec round-trip for every preset & preserves unknown future keys
         for preset in GlobalQuickEntryHotkey.allCases {
             let encoded = AppConfigCodec.encodeNotes(
@@ -1184,51 +1184,7 @@ struct LogbookArchiveImportTests {
             ReminderItem(id: "done-1", listID: "work", title: "已完成任务", isCompleted: true, completionDate: todayDue),
         ]
 
-        // 3. Session 1: persist hotkey into Reminders
-        let bridge1 = SharedAppBridge()
-        let state1 = AppState(store: store, bridge: bridge1)
-        await state1.bootstrap()
-        #expect(bridge1.globalQuickEntryHotkey == .controlOptionSpace)
-
-        bridge1.setGlobalQuickEntryHotkey(.optionSpace)
-        await RemindersAppConfigStore.saveGlobalQuickEntryHotkey(.optionSpace, store: store, bridge: bridge1)
-
-        let configsAfterFirstSave = store.reminders.filter { AppConfigCodec.isConfigReminder($0) }
-        #expect(configsAfterFirstSave.count == 1)
-        #expect(configsAfterFirstSave.first?.isCompleted == true)
-        #expect(AppConfigCodec.parseHotkey(from: configsAfterFirstSave.first?.notesBody) == .optionSpace)
-
-        // Config reminder must be invisible in AppState, Logbook, and Dock badge
-        await state1.refresh()
-        #expect(state1.reminders.count == 2)
-        #expect(state1.reminders.contains { AppConfigCodec.isConfigReminder($0) } == false)
-        #expect(state1.logbookPage(limit: 50, now: todayStart, calendar: calendar).totalCount == 1)
-        #expect(bridge1.todayBadgeCount == 1)
-
-        // Updating hotkey updates the SAME config reminder in-place (no duplicate!)
-        bridge1.setGlobalQuickEntryHotkey(.commandShiftSpace)
-        await RemindersAppConfigStore.saveGlobalQuickEntryHotkey(.commandShiftSpace, store: store, bridge: bridge1)
-        let configsAfterSecondSave = store.reminders.filter { AppConfigCodec.isConfigReminder($0) }
-        #expect(configsAfterSecondSave.count == 1)
-        #expect(AppConfigCodec.parseHotkey(from: configsAfterSecondSave.first?.notesBody) == .commandShiftSpace)
-
-        // 4. Simulate full app restart with brand new bridge & AppState
-        let bridge2 = SharedAppBridge()
-        #expect(bridge2.globalQuickEntryHotkey == .controlOptionSpace)
-        var changedEvents: [GlobalQuickEntryHotkey] = []
-        var persistEvents: [GlobalQuickEntryHotkey] = []
-        bridge2.onGlobalQuickEntryHotkeyChanged = { changedEvents.append($0) }
-        bridge2.onPersistGlobalQuickEntryHotkey = { persistEvents.append($0) }
-
-        let state2 = AppState(store: store, bridge: bridge2)
-        await state2.bootstrap()
-        #expect(bridge2.globalQuickEntryHotkey == .commandShiftSpace)
-        #expect(changedEvents == [.commandShiftSpace])
-        #expect(persistEvents.isEmpty)
-        #expect(state2.reminders.contains { AppConfigCodec.isConfigReminder($0) } == false)
-        #expect(state2.logbookPage(limit: 50, now: todayStart, calendar: calendar).totalCount == 1)
-
-        // 5. Simulate multi-Mac iCloud duplicate config reminders -> picks newest & hides both
+        // Multiple legacy entries can arrive through iCloud. Import the newest.
         let olderDate = Date().addingTimeInterval(60)
         let newerDate = Date().addingTimeInterval(120)
         store.reminders.append(
@@ -1251,10 +1207,31 @@ struct LogbookArchiveImportTests {
                 completionDate: newerDate
             )
         )
-        await state2.refresh()
-        #expect(bridge2.globalQuickEntryHotkey == .optionShiftSpace)
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "preferences.json")
+        let bridge = SharedAppBridge(preferencesURL: file)
+        var events: [GlobalQuickEntryHotkey] = []
+        bridge.onGlobalQuickEntryHotkeyChanged = { events.append($0) }
+        let state = AppState(store: store, bridge: bridge)
+        await state.bootstrap()
+        #expect(events == [.optionShiftSpace])
+        #expect(state.reminders.count == 2)
+        #expect(state.logbookPage(limit: 50, now: todayStart, calendar: calendar).totalCount == 1)
+        #expect(bridge.todayBadgeCount == 1)
+        bridge.setGlobalQuickEntryHotkey(.disabled)
+        await state.refresh()
+        #expect(bridge.globalQuickEntryHotkey == .disabled)
+        #expect(events == [.optionShiftSpace, .disabled])
+        let fresh = SharedAppBridge(preferencesURL: file)
+        #expect(fresh.globalQuickEntryHotkey == .disabled)
+        let state2 = AppState(store: store, bridge: fresh)
+        await state2.bootstrap()
+        #expect(fresh.globalQuickEntryHotkey == .disabled)
         #expect(state2.reminders.count == 2)
-        #expect(state2.reminders.contains { AppConfigCodec.isConfigReminder($0) } == false)
+        #expect(store.reminders.count == 4)
+        #expect(store.updateCallCount == 0)
+        #expect(store.deleteCallCount == 0)
     }
 
     @Test func performanceCachesPreParsedListReminderLookupAndFastPathNotes() async {

@@ -14,7 +14,7 @@ public enum GlobalHotkeyKey: Hashable, Sendable {
     case space
 }
 
-public enum GlobalQuickEntryHotkey: String, CaseIterable, Identifiable, Sendable {
+public enum GlobalQuickEntryHotkey: String, Codable, CaseIterable, Identifiable, Sendable {
     case controlOptionSpace
     case optionSpace
     case controlSpace

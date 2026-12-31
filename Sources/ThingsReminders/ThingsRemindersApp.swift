@@ -50,6 +50,9 @@ private struct WindowRootView: View {
             .onAppear {
                 sharedBridge.activeWindowIDs.insert(windowInstanceID)
             }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                sharedBridge.syncPreferences()
+            }
             .onDisappear {
                 sharedBridge.activeWindowIDs.remove(windowInstanceID)
             }
@@ -141,14 +144,14 @@ private struct AppCommands: Commands {
                     Button(err) {}
                         .disabled(true)
                 }
-                Divider()
-                if let syncErr = sharedBridge.configSyncError {
-                    Button("同步快捷键失败：\(syncErr)") {}
-                        .disabled(true)
-                } else {
-                    Button("配置自动保存在 Apple 提醒事项中") {}
-                        .disabled(true)
-                }
+            }
+
+            Button("打开偏好设置文件夹") {
+                sharedBridge.syncPreferences()
+                NSWorkspace.shared.open(SharedAppBridge.documentsPreferencesURL.deletingLastPathComponent())
+            }
+            if let error = sharedBridge.preferencesError {
+                Button(error) {}.disabled(true)
             }
 
             Button("按周导出 Markdown…") {
@@ -530,7 +533,7 @@ struct ThingsRemindersApp: App {
 
     init() {
         let store = EventKitRemindersStore()
-        let bridge = SharedAppBridge()
+        let bridge = SharedAppBridge(preferencesURL: SharedAppBridge.documentsPreferencesURL)
         let controller = DockBadgeController(store: store, bridge: bridge)
         let quickEntryController = GlobalQuickEntryController(store: store, bridge: bridge)
         let updateController = AppUpdateController(bridge: bridge)

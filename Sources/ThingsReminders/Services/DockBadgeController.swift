@@ -140,7 +140,7 @@ final class DockBadgeController {
             async let fetchedReminders = store.fetchAllReminders()
             let (lists, reminders) = try await (fetchedLists, fetchedReminders)
             let partitioned = AppConfigCodec.partition(reminders)
-            RemindersAppConfigStore.applyFetchedConfig(partitioned.configReminder, to: bridge)
+            bridge.importLegacyHotkey(partitioned.configReminder)
             bridge.cachedLists = lists
             bridge.cachedReminders = partitioned.userReminders
             bridge.hasLoadedSnapshot = true

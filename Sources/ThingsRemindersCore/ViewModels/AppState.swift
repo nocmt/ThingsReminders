@@ -307,7 +307,10 @@ public final class AppState {
         set { bridge.collapsedAreaIDs = newValue }
     }
 
-    public var showCompletedInUserList: Bool = false
+    public var showCompletedInUserList: Bool {
+        get { bridge.showCompletedInUserList }
+        set { bridge.showCompletedInUserList = newValue }
+    }
     public var isLoading: Bool = false
     public var lastSyncedAt: Date?
     public var errorMessage: String?
@@ -596,7 +599,7 @@ public final class AppState {
 
             let partitioned = AppConfigCodec.partition(fetchedReminders)
             bridge.trashEntries = partitioned.trash
-            RemindersAppConfigStore.applyFetchedConfig(partitioned.configReminder, to: bridge)
+            bridge.importLegacyHotkey(partitioned.configReminder)
 
             let listsChanged = (lists != fetchedLists)
             let remindersChanged = (reminders != partitioned.userReminders)
@@ -618,9 +621,8 @@ public final class AppState {
             errorMessage = nil
 
             if listsChanged {
-                let validAreaNames = Set(allAreaGroups.map(\.name))
-                bridge.pruneCollapsedAreas(validAreaNames: validAreaNames)
-                bridge.pruneManualAreaOrder(validAreaNames: validAreaNames)
+                // iCloud Drive can deliver preferences before Reminders delivers its lists.
+                // Keep unknown names until an explicit delete or reorder.
                 var validProjectIDsByArea: [String: Set<String>] = [:]
                 for group in allAreaGroups where !group.projectLists.isEmpty {
                     validProjectIDsByArea[group.name.lowercased()] = Set(group.projectLists.map(\.id))

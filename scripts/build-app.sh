@@ -487,6 +487,8 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 	<string>ThingsReminders 需要访问您的“日历”（仅在启用日历事件显示时），以便在日历视图中展示日程参考。</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>ThingsReminders 需要访问您的“日历”，以便在日历、今天与计划视图中展示系统日程参考。</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>ThingsReminders 在文稿的 ThingsReminders 文件夹保存清单排列、显示偏好与快速录入快捷键。</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
