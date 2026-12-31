@@ -280,8 +280,7 @@ struct TaskListView: View {
     // MARK: - Header
 
     private func headerView(logbookPage: LogbookPage?) -> some View {
-        let areaGroups = state.areaGroups
-        return HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if state.selectedDestination != .smart(.calendar) && state.selectedDestination != .smart(.matrix) {
                 Button {
                     withAnimation(.easeOut(duration: 0.16)) {
@@ -291,7 +290,7 @@ struct TaskListView: View {
                     Image(systemName: "sidebar.left")
                         .font(.system(size: 14))
                         .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 22)
+                        .frame(width: 30, height: 32)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -299,302 +298,189 @@ struct TaskListView: View {
                 .accessibilityLabel("切换清单栏")
             }
 
+            if case .project(let id) = state.selectedDestination, let list = state.projectList(for: id) {
+                ProjectHeaderTitleField(projectList: list) { newTitle in
+                    Task { await state.renameProject(listID: list.id, toNewProjectTitle: newTitle) }
+                }
+                .id(id)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(list.displayTitle)
+            } else {
+                Text(state.currentTitle)
+                    .font(.system(size: 19, weight: .bold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(state.currentTitle)
+                if case .smart = state.selectedDestination {
+                    smartListStatus(logbookPage: logbookPage)
+                }
+                Spacer(minLength: 0)
+            }
+
             switch state.selectedDestination {
-            case .smart:
-                Text(state.currentTitle)
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .help(state.currentTitle)
-            case .area:
-                Image(systemName: "folder")
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(Color(hex: state.currentAccentHex))
-                    .accessibilityLabel(state.currentTitle)
-                Text(state.currentTitle)
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .help(state.currentTitle)
-            case .project(let listID):
-                if let proj = state.projectList(for: listID) {
-                    let progress = state.listProgress(for: proj.id)
-                    CircularProgressPie(
-                        completed: progress.completed,
-                        total: progress.total,
-                        color: Color(hex: proj.colorHex),
-                        size: 24,
-                        isDashed: proj.isSomeday
-                    )
-
-                    ProjectHeaderTitleField(projectList: proj) { newTitle in
-                        Task { await state.renameProject(listID: proj.id, toNewProjectTitle: newTitle) }
+            case .area(let name):
+                listMenu {
+                    if let area = state.areaGroup(named: name) {
+                        areaActions(area)
                     }
-                    .id(proj.id)
-                    .frame(minWidth: 80)
-                    .help(proj.displayTitle)
-
-                    // The pie already shows progress. Reserve space for the editable title first.
-                    if proj.hasArea {
-                        Button {
-                            state.selectedDestination = .area(proj.areaName)
-                        } label: {
-                            ViewThatFits(in: .horizontal) {
-                                Label(proj.areaName, systemImage: "folder")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .fixedSize()
-                                Image(systemName: "folder").font(.system(size: 14))
-                            }
-                            .frame(minHeight: 26)
-                            .foregroundStyle(.secondary)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("前往清单「\(proj.areaName)」")
-                        .accessibilityLabel("前往清单「\(proj.areaName)」")
-                    }
-                } else {
-                    Text(state.currentTitle)
-                        .font(.system(size: 19, weight: .bold))
                 }
+            case .project(let id):
+                listMenu {
+                    if let list = state.projectList(for: id) {
+                        projectActions(list)
+                    }
+                }
+            case .smart(let smart):
+                if smart == .calendar { showCompletedToggleButton }
+                refreshButton
             }
-
-            if case .smart(.today) = state.selectedDestination {
-                let overdue = state.overdueCountForToday()
-                if overdue > 0 {
-                    Text("\(overdue) 项逾期")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(ThingsTheme.overdueRed)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(ThingsTheme.overdueRed.opacity(0.11)))
-                }
-            }
-
-            if case .smart(.logbook) = state.selectedDestination, let page = logbookPage {
-                if page.totalCount > 0 {
-                    Text(page.hasMore ? "已加载 \(page.displayedCount) / 共 \(page.totalCount) 项" : "共 \(page.totalCount) 项")
-                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.secondary.opacity(0.09)))
-                }
-            }
-
-            Spacer()
-
-            if state.selectedDestination == .smart(.calendar) {
-                showCompletedToggleButton
-            }
-
-            if case .area(let areaName) = state.selectedDestination, let currentArea = state.areaGroup(named: areaName) {
-                let isArchived = state.isAreaArchived(areaName)
-                if isArchived {
-                    HStack(spacing: 4) {
-                        Image(systemName: "archivebox.fill")
-                            .font(.system(size: 10))
-                        Text("已归档")
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.secondary.opacity(0.12)))
-
-                    if currentArea.allowsContentModifications {
-                        Button("取消归档") {
-                            Task { await state.unarchiveArea(named: currentArea.name) }
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(ThingsTheme.accentBlue)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
-                        .background(Capsule().fill(ThingsTheme.accentBlue.opacity(0.12)))
-                    }
-                } else {
-                    Button {
-                        state.newProjectAreaName = areaName
-                        state.isNewProjectSheetPresented = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text("子清单")
-                                .font(.system(size: 12))
-                                .fixedSize()
-                        }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3.5)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
-                    }
-                    .buttonStyle(.plain)
-                    .help("添加子清单 (⌥⌘N)")
-                    .disabled(!currentArea.allowsContentModifications)
-                }
-
-                showCompletedToggleButton
-
-                if currentArea.allowsContentModifications {
-                    Menu {
-                        Button(isArchived ? "取消归档清单" : "归档清单") {
-                            Task {
-                                if isArchived {
-                                    await state.unarchiveArea(named: currentArea.name)
-                                } else {
-                                    await state.archiveArea(named: currentArea.name)
-                                }
-                            }
-                        }
-                        Divider()
-                        Button("编辑清单…") {
-                            state.areaBeingEdited = currentArea
-                        }
-                        Divider()
-                        Button(currentArea.projectLists.isEmpty ? "删除清单" : "删除清单（含 \(currentArea.projectLists.count) 个子清单）", role: .destructive) {
-                            Task { await state.deleteArea(named: currentArea.name) }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.system(size: 14))
-                            .foregroundStyle(.secondary)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .tint(.secondary)
-                    .fixedSize()
-                }
-            }
-
-            if case .project(let listID) = state.selectedDestination, let proj = state.projectList(for: listID) {
-                let isArchived = state.isProjectArchived(proj)
-                let isSomeday = state.isProjectSomeday(proj)
-                if isArchived {
-                    HStack(spacing: 4) {
-                        Image(systemName: "archivebox.fill")
-                            .font(.system(size: 10))
-                        Text("已归档")
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.secondary.opacity(0.12)))
-
-                    if proj.allowsContentModifications {
-                        Button("取消归档") {
-                            Task { await state.unarchiveProject(listID: proj.id) }
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(ThingsTheme.accentBlue)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
-                        .background(Capsule().fill(ThingsTheme.accentBlue.opacity(0.12)))
-                    }
-                } else if isSomeday {
-                    HStack(spacing: 4) {
-                        Image(systemName: SmartList.someday.systemImage)
-                            .font(.system(size: 10))
-                        Text("某天")
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .foregroundStyle(Color(hex: SmartList.someday.accentColorHex))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(Color(hex: SmartList.someday.accentColorHex).opacity(0.14)))
-
-                    if proj.allowsContentModifications {
-                        Button("移出某天") {
-                            Task { await state.setProjectSomeday(listID: proj.id, isSomeday: false) }
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(ThingsTheme.accentBlue)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
-                        .background(Capsule().fill(ThingsTheme.accentBlue.opacity(0.12)))
-                    }
-                }
-
-                showCompletedToggleButton
-
-                Menu {
-                    if proj.allowsContentModifications && !isArchived {
-                        Button(isSomeday ? "移出某天" : "移到某天") {
-                            Task { await state.setProjectSomeday(listID: proj.id, isSomeday: !isSomeday) }
-                        }
-                    }
-                    if proj.allowsContentModifications {
-                        Button(isArchived ? "取消归档子清单" : "归档子清单") {
-                            Task {
-                                if isArchived {
-                                    await state.unarchiveProject(listID: proj.id)
-                                } else {
-                                    await state.archiveProject(listID: proj.id)
-                                }
-                            }
-                        }
-                    }
-                    if proj.allowsContentModifications && (proj.hasArea || !areaGroups.isEmpty) {
-                        Menu("移动到清单") {
-                            if proj.hasArea {
-                                Button("独立清单") {
-                                    Task { await state.moveProject(listID: proj.id, toAreaName: nil) }
-                                }
-                                if areaGroups.contains(where: { $0.name != proj.areaName }) {
-                                    Divider()
-                                }
-                            }
-                            ForEach(areaGroups) { area in
-                                if area.name != proj.areaName {
-                                    Button(area.name) {
-                                        Task { await state.moveProject(listID: proj.id, toAreaName: area.name) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if proj.allowsContentModifications {
-                        Divider()
-                        Button("编辑子清单…") {
-                            state.projectListBeingEdited = proj
-                        }
-                        Divider()
-                        Button("删除子清单", role: .destructive) {
-                            Task { await state.deleteProject(listID: proj.id) }
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .tint(.secondary)
-                .fixedSize()
-            }
-
-            Button {
-                Task { await state.refresh() }
-            } label: {
-                if state.isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .buttonStyle(.plain)
-            .help("刷新 Apple 提醒事项 (⌥⌘R)")
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .frame(height: 58)
+    }
+
+    @ViewBuilder
+    private func smartListStatus(logbookPage: LogbookPage?) -> some View {
+        if case .smart(.today) = state.selectedDestination {
+            let overdue = state.overdueCountForToday()
+            if overdue > 0 {
+                Text("\(overdue) 项逾期")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(ThingsTheme.overdueRed)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(ThingsTheme.overdueRed.opacity(0.11)))
+            }
+        }
+
+        if case .smart(.logbook) = state.selectedDestination, let page = logbookPage {
+            if page.totalCount > 0 {
+                Text(page.hasMore ? "已加载 \(page.displayedCount) / 共 \(page.totalCount) 项" : "共 \(page.totalCount) 项")
+                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.secondary.opacity(0.09)))
+            }
+        }
+    }
+
+    private var refreshButton: some View {
+        Button {
+            Task { await state.refresh() }
+        } label: {
+            if state.isLoading {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .help("刷新 Apple 提醒事项 (⌥⌘R)")
+    }
+
+    private func listMenu<Actions: View>(@ViewBuilder actions: () -> Actions) -> some View {
+        Menu {
+            Toggle("显示已完成任务", isOn: $state.showCompletedInUserList)
+            Button("刷新") { Task { await state.refresh() } }
+                .disabled(state.isLoading)
+            actions()
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("清单选项")
+        .accessibilityLabel("清单选项")
+    }
+
+    @ViewBuilder
+    private func areaActions(_ area: AreaGroup) -> some View {
+        let isArchived = state.isAreaArchived(area.name)
+        if area.allowsContentModifications {
+            Divider()
+            if !isArchived {
+                Button("添加子清单…") {
+                    state.newProjectAreaName = area.name
+                    state.isNewProjectSheetPresented = true
+                }
+            }
+            Button("编辑清单…") { state.areaBeingEdited = area }
+            Button(isArchived ? "取消归档清单" : "归档清单") {
+                Task {
+                    if isArchived {
+                        await state.unarchiveArea(named: area.name)
+                    } else {
+                        await state.archiveArea(named: area.name)
+                    }
+                }
+            }
+            Divider()
+            Button(area.projectLists.isEmpty ? "删除清单" : "删除清单（含 \(area.projectLists.count) 个子清单）", role: .destructive) {
+                Task { await state.deleteArea(named: area.name) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func projectActions(_ proj: ReminderList) -> some View {
+        let areaGroups = state.areaGroups
+        let isArchived = state.isProjectArchived(proj)
+        let isSomeday = state.isProjectSomeday(proj)
+        if proj.hasArea {
+            Button("前往清单「\(proj.areaName)」") {
+                state.selectedDestination = .area(proj.areaName)
+            }
+        }
+        if proj.allowsContentModifications {
+            Divider()
+            Button("编辑子清单…") { state.projectListBeingEdited = proj }
+            if proj.hasArea || !areaGroups.isEmpty {
+                Menu("移动到清单") {
+                    if proj.hasArea {
+                        Button("独立清单") {
+                            Task { await state.moveProject(listID: proj.id, toAreaName: nil) }
+                        }
+                        if areaGroups.contains(where: { $0.name != proj.areaName }) {
+                            Divider()
+                        }
+                    }
+                    ForEach(areaGroups) { area in
+                        if area.name != proj.areaName {
+                            Button(area.name) {
+                                Task { await state.moveProject(listID: proj.id, toAreaName: area.name) }
+                            }
+                        }
+                    }
+                }
+            }
+            if !isArchived {
+                Button(isSomeday ? "移出某天" : "移到某天") {
+                    Task { await state.setProjectSomeday(listID: proj.id, isSomeday: !isSomeday) }
+                }
+            }
+            Button(isArchived ? "取消归档子清单" : "归档子清单") {
+                Task {
+                    if isArchived {
+                        await state.unarchiveProject(listID: proj.id)
+                    } else {
+                        await state.archiveProject(listID: proj.id)
+                    }
+                }
+            }
+            Divider()
+            Button("删除子清单", role: .destructive) {
+                Task { await state.deleteProject(listID: proj.id) }
+            }
+        }
     }
 
     // MARK: - Row Context Hoisting

@@ -173,6 +173,7 @@ struct ProjectProgressBadge: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .fixedSize(horizontal: true, vertical: false)
             .help(total > 0 ? "已完成 \(completed)/\(total)（\(percentage)%）" : "暂无任务")
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText)

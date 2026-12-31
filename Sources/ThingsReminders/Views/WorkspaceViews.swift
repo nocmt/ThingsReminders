@@ -73,6 +73,13 @@ struct InlineTaskEntry: View {
         chosenLocation ?? TaskLocation(destination: state.selectedDestination)
     }
 
+    private var entryPlaceholder: String {
+        switch state.selectedDestination {
+        case .area, .project: return "添加任务"
+        case .smart: return "添加任务，按回车创建"
+        }
+    }
+
     private var locationPicker: some View {
         Menu {
             locationButton(.unfiled, title: "未分区", enabled: state.primaryInboxList != nil)
@@ -131,7 +138,7 @@ struct InlineTaskEntry: View {
                         .foregroundStyle(text.isEmpty ? Color.secondary : ThingsTheme.accentBlue)
                         .frame(width: 29, height: 34).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("添加任务")
-                IMEAwareTextField(text: $text, placeholder: "添加任务，按回车创建",
+                IMEAwareTextField(text: $text, placeholder: entryPlaceholder,
                                   font: .systemFont(ofSize: 14.5), autoFocus: focusRequest != nil,
                                   onSubmit: submit, onCancel: {
                     text = ""
