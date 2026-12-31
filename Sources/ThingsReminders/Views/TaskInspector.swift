@@ -43,6 +43,9 @@ private struct TaskDetail: View {
     @State private var checklistTitle = ""
     @State private var subtaskTitle = ""
     @State private var adding = false
+    @State private var editingChecklistID: UUID?
+    @State private var checklistEditTitle = ""
+    @State private var checklistDropTarget: UUID?
 
     private var writable: Bool { state.list(for: item.listID)?.allowsContentModifications == true }
     private var flagColor: Color {
@@ -178,13 +181,55 @@ private struct TaskDetail: View {
                             }
                         }
                     }
-                    Text(entry.title).strikethrough(entry.isCompleted).font(.system(size: 14.5))
+                    if editingChecklistID == entry.id {
+                        IMEAwareTextField(
+                            text: $checklistEditTitle,
+                            placeholder: "检查项标题",
+                            font: .systemFont(ofSize: 14.5),
+                            autoFocus: true,
+                            onSubmit: { commitChecklistEdit(entry.id) },
+                            onCancel: { cancelChecklistEdit() },
+                            onEndEditing: { commitChecklistEdit(entry.id) }
+                        )
+                    } else {
+                        Button {
+                            beginChecklistEdit(entry)
+                        } label: {
+                            Text(entry.title)
+                                .strikethrough(entry.isCompleted)
+                                .font(.system(size: 14.5))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("点击编辑检查项")
+                    }
                     Spacer()
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 18, height: 26)
+                        .help("拖动调整顺序")
                     Button {
                         changeChecklist { $0.removeAll { $0.id == entry.id } }
                     } label: {
                         Image(systemName: "xmark").foregroundStyle(.secondary).frame(width: 25, height: 25)
                     }.buttonStyle(.plain).help("移除检查项")
+                }
+                .padding(.horizontal, 4)
+                .background(checklistDropTarget == entry.id ? ThingsTheme.accentBlue.opacity(0.09) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
+                .draggable(entry.id.uuidString)
+                .dropDestination(for: String.self) { values, _ in
+                    guard let raw = values.first, let sourceID = UUID(uuidString: raw) else { return false }
+                    let reordered = ChecklistItem.reordering(item.checklist, moving: sourceID, after: entry.id)
+                    guard reordered != item.checklist else { return false }
+                    changeChecklist { $0 = reordered }
+                    checklistDropTarget = nil
+                    return true
+                } isTargeted: { targeted in
+                    checklistDropTarget = targeted ? entry.id : nil
                 }
             }
             if addition == .checklist {
@@ -344,6 +389,30 @@ private struct TaskDetail: View {
         guard var entries = state.reminder(for: item.id)?.checklist else { return }
         edit(&entries)
         Task { await save(checklist: entries) }
+    }
+
+    private func beginChecklistEdit(_ entry: ChecklistItem) {
+        guard writable else { return }
+        editingChecklistID = entry.id
+        checklistEditTitle = entry.title
+    }
+
+    private func cancelChecklistEdit() {
+        editingChecklistID = nil
+        checklistEditTitle = ""
+    }
+
+    private func commitChecklistEdit(_ id: UUID) {
+        guard editingChecklistID == id else { return }
+        let title = checklistEditTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        editingChecklistID = nil
+        checklistEditTitle = ""
+        guard !title.isEmpty, let existing = state.reminder(for: item.id)?.checklist.first(where: { $0.id == id }),
+              existing.title != title else { return }
+        changeChecklist { entries in
+            guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+            entries[index].title = title
+        }
     }
 
     private func queueSave() {

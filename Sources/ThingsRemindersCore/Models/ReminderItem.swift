@@ -211,6 +211,17 @@ public struct ChecklistItem: Identifiable, Hashable, Sendable {
         self.title = title
         self.isCompleted = isCompleted
     }
+
+    public static func reordering(_ items: [ChecklistItem], moving sourceID: UUID,
+                                  after targetID: UUID) -> [ChecklistItem] {
+        guard sourceID != targetID,
+              let sourceIndex = items.firstIndex(where: { $0.id == sourceID }) else { return items }
+        var reordered = items
+        let moved = reordered.remove(at: sourceIndex)
+        guard let targetIndex = reordered.firstIndex(where: { $0.id == targetID }) else { return items }
+        reordered.insert(moved, at: targetIndex + 1)
+        return reordered
+    }
 }
 
 public struct ReminderItem: Identifiable, Hashable, Sendable {
