@@ -300,7 +300,8 @@ private struct TaskDetail: View {
                             autoFocus: true,
                             onSubmit: { commitChecklistEdit(entry.id) },
                             onCancel: { cancelChecklistEdit() },
-                            onEndEditing: { commitChecklistEdit(entry.id) }
+                            onEndEditing: { commitChecklistEdit(entry.id) },
+                            onDeleteBackwardWhenEmpty: { deleteChecklistItemFromKeyboard(entry.id) }
                         )
                     } else {
                         Button {
@@ -344,7 +345,8 @@ private struct TaskDetail: View {
                 }
             }
             if addition == .checklist {
-                input(.checklist, "输入检查项", text: $checklistTitle)
+                input(.checklist, "输入检查项", text: $checklistTitle,
+                      onDeleteBackwardWhenEmpty: { addition = nil })
             } else if !item.checklist.isEmpty {
                 addButton(.checklist, "添加检查项")
             }
@@ -422,7 +424,8 @@ private struct TaskDetail: View {
         }.buttonStyle(.plain)
     }
 
-    private func input(_ kind: Addition, _ prompt: String, text: Binding<String>) -> some View {
+    private func input(_ kind: Addition, _ prompt: String, text: Binding<String>,
+                       onDeleteBackwardWhenEmpty: (() -> Void)? = nil) -> some View {
         HStack {
             Image(systemName: kind == .checklist ? "square" : "plus").foregroundStyle(.secondary)
             IMEAwareTextField(text: text, placeholder: prompt, font: .systemFont(ofSize: 15),
@@ -442,7 +445,7 @@ private struct TaskDetail: View {
                     }
                     if text.wrappedValue == input { text.wrappedValue = "" }
                 }
-            }, onCancel: { addition = nil })
+            }, onCancel: { addition = nil }, onDeleteBackwardWhenEmpty: onDeleteBackwardWhenEmpty)
         }.frame(minHeight: 32).id("addition")
     }
 
@@ -523,6 +526,14 @@ private struct TaskDetail: View {
         changeChecklist { entries in
             guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
             entries[index].title = title
+        }
+    }
+
+    private func deleteChecklistItemFromKeyboard(_ id: UUID) {
+        editingChecklistID = nil
+        checklistEditTitle = ""
+        changeChecklist { entries in
+            entries.removeAll { $0.id == id }
         }
     }
 

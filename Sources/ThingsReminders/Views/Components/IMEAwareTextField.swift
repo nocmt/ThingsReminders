@@ -58,6 +58,7 @@ struct IMEAwareTextField: NSViewRepresentable {
     var onMoveUp: (() -> Void)? = nil
     var onMoveDown: (() -> Void)? = nil
     var onEndEditing: (() -> Void)? = nil
+    var onDeleteBackwardWhenEmpty: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -177,6 +178,13 @@ struct IMEAwareTextField: NSViewRepresentable {
                     return true
                 }
                 return false
+            }
+
+            if commandSelector == #selector(NSResponder.deleteBackward(_:)),
+               control.stringValue.isEmpty,
+               let onDeleteBackwardWhenEmpty = parent.onDeleteBackwardWhenEmpty {
+                onDeleteBackwardWhenEmpty()
+                return true
             }
 
             if commandSelector == #selector(NSResponder.moveUp(_:)) {
