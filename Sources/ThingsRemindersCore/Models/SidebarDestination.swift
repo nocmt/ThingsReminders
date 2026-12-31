@@ -13,6 +13,9 @@ public enum SmartList: String, CaseIterable, Identifiable, Hashable, Codable, Se
 
     public var id: String { rawValue }
 
+    /// Keep the legacy identifier for stored destinations and imports.
+    public static let navigationItems = allCases.filter { $0 != .inbox }
+
     public var title: String {
         switch self {
         case .inbox: return "收件箱"

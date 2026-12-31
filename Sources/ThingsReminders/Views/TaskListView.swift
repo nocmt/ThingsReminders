@@ -1422,11 +1422,11 @@ struct TaskListView: View {
             onMove: { targetListID in
                 Task { await state.moveItem(id: item.id, toListID: targetListID) }
             },
-            onMoveToInbox: {
+            onMoveToUnfiled: {
                 if !state.isSelected(item.id) {
                     state.selectSingle(id: item.id)
                 }
-                Task { await state.moveSelectedToInbox() }
+                Task { await state.moveSelectedToUnfiled() }
             },
             onConvertToProject: { latest in
                 Task { _ = await state.convertReminderToProject(id: item.id, draftOverride: latest) }
@@ -1621,10 +1621,10 @@ struct TaskListView: View {
                     standaloneProjects: state.standaloneProjects,
                     areaGroups: state.areaGroups,
                     currentListID: selected?.listID,
-                    isCurrentlyInInbox: selected.map(state.isInInbox) ?? false,
+                    isCurrentlyUnfiled: selected.map { state.inboxListIDs.contains($0.listID) } ?? false,
                     selectedCount: selectedIDs.count,
-                    onMoveToInbox: {
-                        Task { await state.moveSelectedToInbox() }
+                    onMoveToUnfiled: {
+                        Task { await state.moveSelectedToUnfiled() }
                     },
                     onMoveToArea: { areaName in
                         Task { await state.moveSelected(toAreaName: areaName) }

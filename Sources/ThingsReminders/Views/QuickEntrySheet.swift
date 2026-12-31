@@ -201,7 +201,7 @@ struct QuickEntrySheet: View {
 
             HStack(spacing: 10) {
                 Picker("位置", selection: $selectedTarget) {
-                    Text("收件箱").tag("inbox")
+                    Text("未分区").tag("inbox")
                     if !state.areaGroups.isEmpty {
                         Divider()
                         ForEach(state.areaGroups) { area in

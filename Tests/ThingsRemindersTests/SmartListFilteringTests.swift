@@ -346,12 +346,12 @@ struct SmartListFilteringTests {
         #expect(sections[1].items.map(\.id) == ["r6"])
     }
 
-    @Test func anytimeExcludesInboxUpcomingCompletedAndSomeday() async {
+    @Test func anytimeIncludesUnfiledAndExcludesUpcomingCompletedAndSomeday() async {
         let state = await makeLoadedState()
         let sections = state.anytimeSections(now: now, calendar: calendar)
         #expect(sections.count == 2)
         let unfiledSection = sections.first { $0.id == "anytime:unfiled" }
-        #expect(Set(unfiledSection?.items.map(\.id) ?? []) == ["r2", "r3", "r11"])
+        #expect(Set(unfiledSection?.items.map(\.id) ?? []) == ["r2", "r3", "r10", "r11"])
         let workSection = sections.first { $0.id == "anytime:area:工作" }
         #expect(Set(workSection?.items.map(\.id) ?? []) == ["r1", "r4"])
     }

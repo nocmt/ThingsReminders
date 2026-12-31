@@ -451,7 +451,8 @@ struct LogbookArchiveImportTests {
         #expect(state.todayDaytimeReminders(now: now, calendar: calendar).map(\.title) == ["写发布说明"])
         #expect(state.upcomingSections(now: now, calendar: calendar).flatMap(\.items).map(\.title) == ["客户演示"])
         #expect(state.somedayReminders().map(\.title) == ["学习 Rust"])
-        #expect(state.anytimeSections(now: now, calendar: calendar).first(where: { $0.id == "anytime:unfiled" })?.items.map(\.title) == ["整理相册"])
+        let unfiled = state.anytimeSections(now: now, calendar: calendar).first { $0.id == "anytime:unfiled" }
+        #expect(Set(unfiled?.items.map(\.title) ?? []) == ["买耳机", "整理相册"])
 
         let todayTask = try #require(state.todayDaytimeReminders(now: now, calendar: calendar).first)
         #expect(todayTask.deadlineDate != nil)
@@ -903,7 +904,7 @@ struct LogbookArchiveImportTests {
         #expect(inboxBadge == 20)
         #expect(todayBadge == 30)
         #expect(upcomingBadge == 30)
-        #expect(anytimeBadge == 65) // 30 today in proj + 20 proj unscheduled + 15 area unscheduled
+        #expect(anytimeBadge == 85) // 30 today + 20 project + 15 area + 20 unfiled
         #expect(somedayBadge == 20)
         #expect(todayDaytime.count == 30)
         #expect(upcoming.flatMap(\.items).count == 30)
@@ -1306,7 +1307,7 @@ struct LogbookArchiveImportTests {
         #expect(state.overdueCountForToday() == 1)
         #expect(state.sidebarBadgeCount(for: .today) == 2)
         #expect(state.sidebarBadgeCount(for: .upcoming) == 1)
-        #expect(state.sidebarBadgeCount(for: .anytime) == 2)
+        #expect(state.sidebarBadgeCount(for: .anytime) == 3)
 
         // Custom non-today `now` bypasses today's snapshot accurately.
         let farFuture = Calendar.current.date(byAdding: .day, value: 30, to: now)!

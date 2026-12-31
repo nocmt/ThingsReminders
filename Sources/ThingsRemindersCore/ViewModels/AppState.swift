@@ -2169,7 +2169,7 @@ public final class AppState {
                 }
             }
             if moved > 0 {
-                let msg = "已移动 \(moved) 项到「收件箱」"
+                let msg = "已移动 \(moved) 项到「未分区」"
                 recordUndo(description: msg, snapshots: snapshots)
                 showToast(UndoToast(message: msg, canUndo: true))
             }
@@ -2510,10 +2510,9 @@ public final class AppState {
             let isInactive = inactive.contains(item.listID)
             let schedule = item.effectiveScheduleDate
 
-            if inPool && schedule == nil && !item.isSomeday && !item.isAnytimeExplicit
-                && !isSubtaskBelongingToNonInboxParent(item) {
-                inboxCount &+= 1
-            }
+            let isUnfiled = inPool && schedule == nil && !item.isSomeday && !item.isAnytimeExplicit
+                && !isSubtaskBelongingToNonInboxParent(item)
+            if isUnfiled { inboxCount &+= 1 }
 
             if !isInactive, let schedule {
                 if schedule < startOfToday {
@@ -2528,7 +2527,7 @@ public final class AppState {
 
             if !item.isSomeday && (schedule == nil || schedule! < startOfTomorrow) {
                 if inPool {
-                    if schedule != nil || item.isAnytimeExplicit {
+                    if schedule != nil || item.isAnytimeExplicit || isUnfiled {
                         anytimeCount &+= 1
                     }
                 } else if activeAreaListIDs.contains(item.listID) {
@@ -2727,7 +2726,7 @@ public final class AppState {
             let schedule = item.effectiveScheduleDate
             if let schedule, schedule >= startOfTomorrow { continue }
             if pool.contains(item.listID) {
-                if schedule != nil || item.isAnytimeExplicit {
+                if schedule != nil || item.isAnytimeExplicit || !isSubtaskBelongingToNonInboxParent(item) {
                     unfiledItems.append(item)
                 }
             } else {
@@ -3206,7 +3205,7 @@ public final class AppState {
         }
 
         // 1. Smart lists & User lists
-        for smart in SmartList.allCases {
+        for smart in SmartList.navigationItems {
             if trimmed.isEmpty || smart.title.lowercased().contains(trimmed) {
                 matches.append(
                     .destination(
@@ -3378,9 +3377,6 @@ public final class AppState {
         }
         if item.isCompleted {
             return .smart(.logbook)
-        }
-        if isInInbox(item) {
-            return .smart(.inbox)
         }
         if item.isSomeday {
             return .smart(.someday)
@@ -3564,7 +3560,7 @@ public final class AppState {
     }
 
     public func allSidebarDestinations() -> [SidebarDestination] {
-        var result: [SidebarDestination] = SmartList.allCases.map { .smart($0) }
+        var result: [SidebarDestination] = SmartList.navigationItems.map { .smart($0) }
         for proj in standaloneProjects {
             result.append(.project(proj.id))
         }
@@ -3962,12 +3958,21 @@ public final class AppState {
         }
     }
 
+    /// Moving to the unfiled group changes the list without resetting scheduling metadata.
+    public func moveSelectedToUnfiled() async {
+        guard let target = primaryInboxList else {
+            errorMessage = "没有可写入的未分区清单"
+            return
+        }
+        await moveSelected(toListID: target.id)
+    }
+
     public func moveSelected(toListID: String) async {
         let targets = activeSelectedIDs
         guard !targets.isEmpty else { return }
         let targetList = list(for: toListID)
-        let targetName = targetList?.qualifiedDisplayTitle ?? "目标列表"
         let isTargetCategorized = !inboxListIDs.contains(toListID)
+        let targetName = isTargetCategorized ? (targetList?.qualifiedDisplayTitle ?? "目标列表") : "未分区"
         let targetSet = Set(targets)
         var snapshots: [UndoSnapshot] = []
         for id in targets {
@@ -4028,7 +4033,7 @@ public final class AppState {
             }
         }
         if !snapshots.isEmpty {
-            let msg = "已移动 \(snapshots.count) 项到「收件箱」"
+            let msg = "已移动 \(snapshots.count) 项到「未分区」"
             recordUndo(description: msg, snapshots: snapshots)
             showToast(UndoToast(message: msg, canUndo: true))
         }
@@ -5105,7 +5110,7 @@ public final class AppState {
                 }
             }
             if !snapshots.isEmpty {
-                let msg = "已移动 \(snapshots.count) 项到「收件箱」"
+                let msg = "已移动 \(snapshots.count) 项到「未分区」"
                 recordUndo(description: msg, snapshots: snapshots)
                 showToast(UndoToast(message: msg, canUndo: true))
             }

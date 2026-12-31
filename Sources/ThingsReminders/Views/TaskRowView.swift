@@ -30,7 +30,7 @@ struct TaskRowView: View {
     var onCancelTask: () -> Void = {}
     let onDelete: () -> Void
     let onMove: (String) -> Void
-    var onMoveToInbox: (() -> Void)? = nil
+    var onMoveToUnfiled: (() -> Void)? = nil
     var onConvertToProject: ((ReminderItem) -> Void)? = nil
     var onToggleSubtasksCollapsed: (() -> Void)? = nil
     var onCreateSubtask: ((String) -> Void)? = nil
@@ -97,7 +97,7 @@ struct TaskRowView: View {
         onCancelTask: @escaping () -> Void = {},
         onDelete: @escaping () -> Void,
         onMove: @escaping (String) -> Void,
-        onMoveToInbox: (() -> Void)? = nil,
+        onMoveToUnfiled: (() -> Void)? = nil,
         onConvertToProject: ((ReminderItem) -> Void)? = nil,
         onToggleSubtasksCollapsed: (() -> Void)? = nil,
         onCreateSubtask: ((String) -> Void)? = nil,
@@ -138,7 +138,7 @@ struct TaskRowView: View {
         self.onCancelTask = onCancelTask
         self.onDelete = onDelete
         self.onMove = onMove
-        self.onMoveToInbox = onMoveToInbox
+        self.onMoveToUnfiled = onMoveToUnfiled
         self.onConvertToProject = onConvertToProject
         self.onToggleSubtasksCollapsed = onToggleSubtasksCollapsed
         self.onCreateSubtask = onCreateSubtask
@@ -500,11 +500,11 @@ struct TaskRowView: View {
             }
             Divider()
             Menu("移动到列表") {
-                if let onMoveToInbox {
+                if let onMoveToUnfiled {
                     Button {
-                        onMoveToInbox()
+                        onMoveToUnfiled()
                     } label: {
-                        Label("收件箱", systemImage: "tray")
+                        Label("未分区", systemImage: "tray")
                     }
                     if !allLists.isEmpty {
                         Divider()
@@ -1058,14 +1058,14 @@ struct TaskRowView: View {
 
                 // Move list menu
                 Menu {
-                    if let onMoveToInbox {
+                    if let onMoveToUnfiled {
                         Button {
                             commitAndCollapse()
                             DispatchQueue.main.async {
-                                onMoveToInbox()
+                                onMoveToUnfiled()
                             }
                         } label: {
-                            Label("收件箱", systemImage: "tray")
+                            Label("未分区", systemImage: "tray")
                         }
                         if !allLists.isEmpty {
                             Divider()

@@ -208,8 +208,8 @@ struct TaskActionMenu: View {
             tags(item)
         case .move:
             MovePopoverView(standaloneProjects: state.standaloneProjects, areaGroups: state.areaGroups,
-                            currentListID: item.listID, isCurrentlyInInbox: state.isInInbox(item), selectedCount: ids.count,
-                            onMoveToInbox: { Task { await state.moveSelectedToInbox() } },
+                            currentListID: item.listID, isCurrentlyUnfiled: state.inboxListIDs.contains(item.listID), selectedCount: ids.count,
+                            onMoveToUnfiled: { Task { await state.moveSelectedToUnfiled() } },
                             onMoveToArea: { name in Task { await state.moveSelected(toAreaName: name) } },
                             onMoveToProject: { list in Task { await state.moveSelected(toListID: list) } },
                             onDismiss: close)

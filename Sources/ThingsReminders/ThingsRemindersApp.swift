@@ -385,9 +385,9 @@ private struct AppCommands: Commands {
         }
 
         CommandMenu("前往") {
-            Button("收件箱") {
+            Button("最近7天") {
                 guard canRunGlobalShortcuts else { return }
-                activeState?.selectedDestination = .smart(.inbox)
+                activeState?.selectedDestination = .smart(.week)
             }
             .keyboardShortcut("1", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)

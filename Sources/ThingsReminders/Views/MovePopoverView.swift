@@ -5,9 +5,9 @@ struct MovePopoverView: View {
     var standaloneProjects: [ReminderList] = []
     let areaGroups: [AreaGroup]
     let currentListID: String?
-    var isCurrentlyInInbox: Bool = false
+    var isCurrentlyUnfiled: Bool = false
     let selectedCount: Int
-    var onMoveToInbox: (() -> Void)? = nil
+    var onMoveToUnfiled: (() -> Void)? = nil
     let onMoveToArea: (String) -> Void
     let onMoveToProject: (String) -> Void
     let onDismiss: () -> Void
@@ -17,14 +17,14 @@ struct MovePopoverView: View {
     @State private var keyboardScrollToken = UUID()
 
     private enum DestinationOption: Identifiable {
-        case inbox
+        case unfiled
         case standaloneProject(ReminderList)
         case area(AreaGroup)
         case project(ReminderList)
 
         var id: String {
             switch self {
-            case .inbox: return "smart:inbox"
+            case .unfiled: return "anytime:unfiled"
             case .standaloneProject(let p): return "standalone:\(p.id)"
             case .area(let a): return "area:\(a.name)"
             case .project(let p): return "project:\(p.id)"
@@ -36,8 +36,8 @@ struct MovePopoverView: View {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         var options: [DestinationOption] = []
 
-        if onMoveToInbox != nil && (trimmed.isEmpty || "收件箱".contains(trimmed) || "inbox".contains(trimmed)) {
-            options.append(.inbox)
+        if onMoveToUnfiled != nil && (trimmed.isEmpty || "未分区".contains(trimmed)) {
+            options.append(.unfiled)
         }
 
         for proj in standaloneProjects {
@@ -112,16 +112,16 @@ struct MovePopoverView: View {
                             } label: {
                                 HStack(spacing: 8) {
                                     switch option {
-                                    case .inbox:
+                                    case .unfiled:
                                         Image(systemName: "tray.fill")
                                             .font(.system(size: 11))
-                                            .foregroundStyle(Color(hex: SmartList.inbox.accentColorHex))
+                                            .foregroundStyle(Color(hex: SmartList.anytime.accentColorHex))
                                             .frame(width: 14)
-                                        Text("收件箱")
+                                        Text("未分区")
                                             .font(.system(size: 12.5))
                                             .foregroundStyle(.primary)
                                         Spacer()
-                                        if isCurrentlyInInbox {
+                                        if isCurrentlyUnfiled {
                                             Image(systemName: "checkmark")
                                                 .font(.system(size: 10.5, weight: .semibold))
                                                 .foregroundStyle(ThingsTheme.accentBlue)
@@ -241,8 +241,8 @@ struct MovePopoverView: View {
 
     private func select(_ option: DestinationOption) {
         switch option {
-        case .inbox:
-            onMoveToInbox?()
+        case .unfiled:
+            onMoveToUnfiled?()
         case .standaloneProject(let proj):
             onMoveToProject(proj.id)
         case .area(let area):

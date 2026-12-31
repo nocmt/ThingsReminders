@@ -56,7 +56,6 @@ struct SidebarView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     smartRow(.today, selectedDestination: selectedDestination)
                     smartRow(.week, selectedDestination: selectedDestination)
-                    smartRow(.inbox, selectedDestination: selectedDestination)
                     smartRow(.upcoming, selectedDestination: selectedDestination)
                     smartRow(.anytime, selectedDestination: selectedDestination)
                     smartRow(.someday, selectedDestination: selectedDestination)

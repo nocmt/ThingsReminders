@@ -24,6 +24,41 @@ struct WorkspaceTests {
         return store
     }
 
+    @Test func unfiledTasksRemainReachableWithoutInboxNavigation() async throws {
+        let store = makeStore()
+        let item = ReminderItem(id: "a", listID: "in", title: "没有排期")
+        store.reminders = [item]
+        let state = AppState(store: store)
+        await state.bootstrap()
+        #expect(!state.allSidebarDestinations().contains(.smart(.inbox)))
+        #expect(state.quickFindResults(query: "收件箱").isEmpty)
+        let match = try #require(state.quickFindResults(query: "没有排期").first)
+        state.activateQuickFindMatch(match)
+        #expect(state.selectedDestination == .smart(.anytime))
+        #expect(state.visibleOrderedItemIDs() == ["a"])
+        #expect(state.sidebarBadgeCount(for: .anytime) == 1)
+        #expect(store.reminders == [item])
+        #expect(store.updateCallCount == 0 && store.deleteCallCount == 0)
+    }
+
+    @Test func movingToUnfiledKeepsScheduleAndCanBeUndone() async throws {
+        let store = makeStore()
+        let item = ReminderItem(id: "a", listID: "w", title: "评审", tags: ["工作"], dueDate: now, hasDueTime: true)
+        store.reminders = [item]
+        let state = AppState(store: store)
+        await state.bootstrap()
+        state.selectedDestination = .project("w")
+        state.selectSingle(id: item.id)
+        await state.moveSelectedToUnfiled()
+        let moved = try #require(store.reminders.first)
+        #expect(moved.listID == "in")
+        #expect(moved.dueDate == now && moved.hasDueTime)
+        #expect(moved.tags == item.tags)
+        await state.undo()
+        #expect(store.reminders.first?.listID == "w")
+        #expect(store.reminders.first?.dueDate == now)
+    }
+
     @Test func inlineEntryPreservesContextAndCanBeUndone() async throws {
         let store = makeStore()
         let state = AppState(store: store)
