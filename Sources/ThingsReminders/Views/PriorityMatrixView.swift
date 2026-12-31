@@ -228,6 +228,7 @@ struct PriorityMatrixView<Editor: View>: View {
                 }
             }
         }
+        .background(TaskMenuAnchor(state: state, id: item.id))
         .help(item.title)
     }
 

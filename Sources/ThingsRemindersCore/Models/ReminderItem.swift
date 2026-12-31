@@ -303,10 +303,14 @@ public struct ReminderItem: Identifiable, Hashable, Sendable {
     public static let eveningTagNames: Set<String> = ["evening", "今晚"]
     public static let anytimeTagNames: Set<String> = ["anytime", "随时"]
     public static let canceledTagNames: Set<String> = ["canceled", "已取消"]
+    public static let pinTag = "tr-pinned"
+    public var isPinned: Bool { tags.contains { $0.lowercased() == Self.pinTag } }
+
     public static let internalTagNames: Set<String> = somedayTagNames
         .union(eveningTagNames)
         .union(anytimeTagNames)
         .union(canceledTagNames)
+        .union([pinTag])
 
     public var isSomeday: Bool {
         tags.contains { Self.somedayTagNames.contains($0.lowercased()) }

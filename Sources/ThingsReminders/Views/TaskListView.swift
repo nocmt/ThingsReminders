@@ -1449,6 +1449,11 @@ struct TaskListView: View {
                 state.isRowPopoverPresented = open
             }
         )
+        .background {
+            if !isExpanded {
+                TaskMenuAnchor(state: state, id: item.id)
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(ThingsTheme.accentBlue, lineWidth: isNestDropTarget ? 1.5 : 0)

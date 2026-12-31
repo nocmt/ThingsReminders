@@ -1238,8 +1238,10 @@ public final class AppState {
             }
         }
 
-        // First emit roots (items whose parent is not also present in this section).
-        for item in baseItems {
+        // Keep manual order within each group and keep children with their parent.
+        let ordered = baseItems.contains(where: \.isPinned)
+            ? baseItems.filter(\.isPinned) + baseItems.filter { !$0.isPinned } : baseItems
+        for item in ordered {
             if let parent = parentReminder(of: item), baseIDSet.contains(parent.id) {
                 continue
             }
@@ -3709,6 +3711,35 @@ public final class AppState {
             recordUndo(description: msg, snapshots: snapshots)
             showToast(UndoToast(message: msg, canUndo: true))
         }
+    }
+
+    public func applyQuickSchedule(_ change: QuickSchedule, ids: [String], now: Date = Date(), calendar: Calendar = .current) async {
+        guard authState == .fullAccess else { return }
+        var seen = Set<String>()
+        var snapshots: [UndoSnapshot] = []
+        var failure: String?
+        for id in ids where seen.insert(id).inserted {
+            guard let current = reminder(for: id) else { continue }
+            guard list(for: current.listID)?.allowsContentModifications == true else {
+                failure = RemindersStoreError.listNotModifiable.localizedDescription
+                continue
+            }
+            guard let next = change.applying(to: current, now: now, calendar: calendar) else {
+                failure = current.isRecurring && change == .clear ? "请先取消重复规则，再清除日期。" : "该日期或时刻无效。"
+                continue
+            }
+            guard next != current else { continue }
+            if await saveItemResult(next) {
+                snapshots.append(UndoSnapshot(previous: current, after: reminder(for: id) ?? next))
+            } else {
+                failure = errorMessage
+            }
+        }
+        if let failure { errorMessage = failure }
+        guard !snapshots.isEmpty else { return }
+        let message = snapshots.count == 1 ? "已更新任务时间" : "已更新 \(snapshots.count) 项任务时间"
+        recordUndo(description: message, snapshots: snapshots)
+        showToast(UndoToast(message: message, canUndo: true))
     }
 
     public func setPriorityOnSelected(_ priority: TaskPriority) async {

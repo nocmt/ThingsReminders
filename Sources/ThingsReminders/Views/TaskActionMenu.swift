@@ -1,0 +1,357 @@
+import AppKit
+import SwiftUI
+import ThingsRemindersCore
+
+/// A background anchor keeps the entire row available to native selection and dragging.
+/// Share one event monitor across rows and restrict hit tests to the visible part of a row.
+struct TaskMenuAnchor: NSViewRepresentable {
+    let state: AppState
+    let id: String
+
+    final class Anchor: NSView {
+        private static let anchors = NSHashTable<Anchor>.weakObjects()
+        private static var monitor: Any?
+        weak var state: AppState?
+        var taskID = ""
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            Self.anchors.remove(self)
+            if window != nil { Self.anchors.add(self) }
+            if Self.anchors.allObjects.isEmpty, let monitor = Self.monitor {
+                NSEvent.removeMonitor(monitor)
+                Self.monitor = nil
+            } else if Self.monitor == nil {
+                Self.monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
+                    guard event.type == .rightMouseDown || event.modifierFlags.contains(.control),
+                          let window = event.window else { return event }
+                    for anchor in Anchor.anchors.allObjects where anchor.window === window && !anchor.isHiddenOrHasHiddenAncestor {
+                        let point = anchor.convert(event.locationInWindow, from: nil)
+                        guard anchor.visibleRect.contains(point), let state = anchor.state,
+                              !state.isAnyOverlayOrSheetPresented, state.expandedReminderID == nil,
+                              state.reminder(for: anchor.taskID) != nil else { continue }
+                        window.makeFirstResponder(nil)
+                        if !state.isSelected(anchor.taskID) { state.selectSingle(id: anchor.taskID) }
+                        let rect = NSRect(origin: point, size: NSSize(width: 1, height: 1))
+                        TaskMenuPresenter.show(state: state, id: anchor.taskID, rect: rect, anchor: anchor)
+                        return nil
+                    }
+                    return event
+                }
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {
+        view.state = state
+        view.taskID = id
+    }
+}
+
+@MainActor
+private final class TaskMenuPresenter: NSObject, NSPopoverDelegate {
+    private static var current: TaskMenuPresenter?
+    private let panel = NSPopover()
+    private weak var state: AppState?
+
+    static func show(state: AppState, id: String, rect: NSRect, anchor: NSView) {
+        current?.panel.close()
+        let presenter = TaskMenuPresenter()
+        presenter.state = state
+        let panel = presenter.panel
+        panel.behavior = .transient
+        panel.animates = false
+        panel.delegate = presenter
+        panel.contentViewController = NSHostingController(rootView: TaskActionMenu(state: state, id: id) { [weak panel] in
+            panel?.close()
+        })
+        current = presenter
+        state.isRowPopoverPresented = true
+        panel.show(relativeTo: rect, of: anchor, preferredEdge: .maxX)
+        if !panel.isShown { presenter.finish() }
+    }
+
+    func popoverDidClose(_ notification: Notification) { finish() }
+
+    private func finish() {
+        if Self.current === self {
+            state?.isRowPopoverPresented = false
+            Self.current = nil
+        }
+    }
+}
+
+struct TaskActionMenu: View {
+    enum Page: String { case main, date, clock, move, tags, priority, more }
+    @Bindable var state: AppState
+    let id: String
+    var initialPage: Page = .main
+    let close: () -> Void
+    @State private var page: Page?
+    @State private var tag = ""
+    @State private var hovering = ""
+    @State private var flyout: Page?
+    @State private var hoverTask: Task<Void, Never>?
+    @State private var manualTime = Date()
+    @State private var dirtyTime = false
+    @State private var clockIDs: [String] = []
+
+    private var active: Page { page ?? initialPage }
+    private var ids: [String] {
+        let selected = state.activeSelectedIDs
+        return selected.contains(id) ? selected : [id]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let item = state.reminder(for: id) {
+                if active != .main {
+                    action("返回", "chevron.left") {
+                        if dirtyTime { saveClock() }
+                        else if initialPage == active { close() }
+                        else { page = .main }
+                    }
+                }
+                switch active {
+                case .main:
+                    dates(item)
+                    priorities(item)
+                    Divider().padding(.vertical, 3)
+                    action("时间", "clock", value: timeText(item)) { page = .clock }
+                    action(item.isCompleted ? "重新打开" : "标记完成", "checkmark.circle") {
+                        close()
+                        Task { await state.toggleCompleteSelected() }
+                    }
+                    action(item.isPinned ? "取消置顶" : "置顶", "pin") {
+                        close()
+                        Task { await state.toggleTagOnSelected(ReminderItem.pinTag) }
+                    }
+                    submenu("移动到", "folder", .move)
+                    submenu("标签", "tag", .tags)
+                    Divider().padding(.vertical, 3)
+                    action("创建副本", "square.on.square") { close(); Task { await state.duplicateSelected() } }
+                    if !item.isCompleted {
+                        action("放弃", "xmark.square") { close(); Task { await state.cancelSelected() } }
+                    }
+                    action("更多操作", "ellipsis.circle", value: "›") { page = .more }
+                    action("删除", "trash", danger: true) { close(); Task { await state.deleteSelected() } }
+                case .date:
+                    dates(item, includeCustom: false)
+                    DatePicker("选择日期", selection: Binding(
+                        get: { item.effectiveScheduleDate ?? Date() },
+                        set: { schedule(.day($0)) }
+                    ), displayedComponents: .date)
+                    .datePickerStyle(.graphical).labelsHidden().frame(maxWidth: .infinity)
+                    action("时间", "clock", value: timeText(item)) { page = .clock }
+                    action("重复与截止日期…", "repeat") {
+                        close()
+                        state.isBottomToolbarVisible = true
+                        DispatchQueue.main.async { state.isWhenPopoverForSelectionPresented = true }
+                    }
+                    action("清除排期", "calendar.badge.minus", danger: true) { schedule(.clear) }
+                        .disabled(item.isRecurring)
+                case .clock:
+                    clock(item)
+                case .priority:
+                    priorities(item)
+                case .tags:
+                    tags(item)
+                case .move:
+                    MovePopoverView(standaloneProjects: state.standaloneProjects, areaGroups: state.areaGroups,
+                                    currentListID: item.listID, isCurrentlyInInbox: state.isInInbox(item), selectedCount: ids.count,
+                                    onMoveToInbox: { Task { await state.moveSelectedToInbox() } },
+                                    onMoveToArea: { name in Task { await state.moveSelected(toAreaName: name) } },
+                                    onMoveToProject: { list in Task { await state.moveSelected(toListID: list) } },
+                                    onDismiss: close)
+                case .more:
+                    action("展开编辑", "pencil") { close(); state.expandedReminderID = id }
+                    action("添加子任务", "plus.square") { close(); state.requestAddSubtaskToSelected() }
+                    if item.isSubtask {
+                        action("查看父任务", "arrow.turn.up.left") { close(); state.navigateToParent(of: id) }
+                        action("移出为独立任务", "arrow.up.forward.square") { close(); Task { await state.detachSelectedFromParent() } }
+                    }
+                    action("复制任务标题", "doc.on.doc") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(item.title, forType: .string)
+                        close()
+                    }
+                    action("转换为项目", "folder.badge.plus") { close(); Task { await state.convertSelectedToProject() } }
+                }
+            }
+        }
+        .padding(10)
+        .frame(width: active == .move ? 355 : active == .date ? 306 : 258)
+        .background(ThingsTheme.cardBackground)
+        .onExitCommand { dirtyTime = false; close() }
+        .onDisappear {
+            hoverTask?.cancel()
+            if dirtyTime { commitTime() }
+        }
+    }
+
+    private func submenu(_ title: String, _ icon: String, _ destination: Page) -> some View {
+        action(title, icon, value: "›") { flyout = destination }
+            .onHover { inside in
+                if inside {
+                    hoverTask?.cancel()
+                    hoverTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(200))
+                        guard !Task.isCancelled, hovering == title else { return }
+                        flyout = destination
+                    }
+                }
+            }
+            .popover(isPresented: Binding(get: { flyout == destination }, set: {
+                if !$0 && flyout == destination { flyout = nil }
+            }), arrowEdge: .trailing) {
+                TaskActionMenu(state: state, id: id, initialPage: destination) {
+                    flyout = nil
+                    close()
+                }
+            }
+    }
+
+    private func timeText(_ item: ReminderItem) -> String {
+        guard let date = item.effectiveScheduleDate else { return "未设置" }
+        return item.hasDueTime ? date.formatted(date: .omitted, time: .shortened) : "全天"
+    }
+
+    private func action(_ title: String, _ symbol: String, value: String = "", danger: Bool = false,
+                        perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).frame(width: 20)
+                Text(title).lineLimit(1)
+                Spacer(minLength: 3)
+                Text(value).foregroundStyle(.secondary).font(.system(size: 14))
+            }
+            .font(.system(size: 15)).padding(.horizontal, 9)
+            .frame(maxWidth: .infinity, minHeight: 37)
+            .foregroundStyle(danger ? ThingsTheme.overdueRed : Color.primary)
+            .background(hovering == title ? ThingsTheme.hoverRowBackground : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { over in
+            if over { hovering = title } else if hovering == title { hovering = "" }
+        }
+    }
+
+    private func tile(_ text: String, _ icon: String, tint: Color = .primary, selected: Bool = false,
+                      perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 17)).foregroundStyle(tint)
+                Text(text).font(.system(size: 12.5)).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(selected ? ThingsTheme.accentBlue.opacity(0.14) : hovering == text ? ThingsTheme.hoverRowBackground : .clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .onHover { over in
+            if over { hovering = text } else if hovering == text { hovering = "" }
+        }
+    }
+
+    private func dates(_ item: ReminderItem, includeCustom: Bool = true) -> some View {
+        let cal = Calendar.current
+        let now = Date()
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(ids.count > 1 ? "日期 · 已选 \(ids.count) 项" : "日期")
+                .font(.system(size: 13)).foregroundStyle(.secondary).padding(.horizontal, 9)
+            HStack(spacing: 3) {
+                ForEach([0, 1, 7], id: \.self) { offset in
+                    if let day = cal.date(byAdding: .day, value: offset, to: now) {
+                        tile(offset == 0 ? "今天" : offset == 1 ? "明天" : "七天后",
+                             offset == 0 ? "sun.max" : offset == 1 ? "sunrise" : "calendar.badge.plus",
+                             selected: item.effectiveScheduleDate.map { cal.isDate(day, inSameDayAs: $0) } ?? false) {
+                            schedule(.day(day))
+                        }
+                    }
+                }
+                if includeCustom { tile("自定义", "calendar") { page = .date } }
+            }
+        }
+    }
+
+    private func priorities(_ item: ReminderItem) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("优先级").font(.system(size: 13)).foregroundStyle(.secondary).padding(.horizontal, 9)
+            HStack(spacing: 3) {
+                ForEach(MatrixSection.order) { p in
+                    tile(p.displayName, p == .none ? "flag" : "flag.fill",
+                         tint: p == .high ? ThingsTheme.overdueRed : p == .medium ? .orange : p == .low ? .blue : .secondary,
+                         selected: item.priority == p) {
+                        close()
+                        Task { await state.setPriorityOnSelected(p) }
+                    }
+                }
+            }
+        }.padding(.top, 5)
+    }
+
+    private func schedule(_ change: QuickSchedule) {
+        let targets = ids
+        dirtyTime = false
+        close()
+        Task { await state.applyQuickSchedule(change, ids: targets) }
+    }
+
+    private func commitTime() {
+        dirtyTime = false
+        let cal = Calendar.current
+        let change = QuickSchedule.time(hour: cal.component(.hour, from: manualTime), minute: cal.component(.minute, from: manualTime))
+        let targets = clockIDs
+        Task { await state.applyQuickSchedule(change, ids: targets) }
+    }
+
+    private func saveClock() { commitTime(); close() }
+
+    private func clock(_ item: ReminderItem) -> some View {
+        VStack(spacing: 8) {
+            DatePicker("自定义时间", selection: Binding(get: { manualTime }, set: {
+                manualTime = $0
+                dirtyTime = true
+            }), displayedComponents: .hourAndMinute)
+            .controlSize(.large)
+            .onAppear {
+                manualTime = item.hasDueTime ? item.effectiveScheduleDate ?? Date() : Date()
+                clockIDs = ids
+            }
+            Text("改完后点外部保存，Esc 取消").font(.callout).foregroundStyle(.secondary)
+            Divider()
+            ForEach([9, 12, 15, 18, 20], id: \.self) { hour in
+                action(String(format: "%02d:00", hour), hour >= 18 ? "moon" : "clock") {
+                    schedule(.time(hour: hour, minute: 0))
+                }
+            }
+            action("改为全天", "sun.max") { schedule(.allDay) }.disabled(item.effectiveScheduleDate == nil)
+        }
+    }
+
+    private func tags(_ item: ReminderItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            IMEAwareTextField(text: $tag, placeholder: "搜索标签，回车添加", font: .systemFont(ofSize: 15),
+                              isBordered: true, autoFocus: true, onSubmit: {
+                let value = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !value.isEmpty else { return }
+                close()
+                Task { await state.ensureTagOnSelected(value) }
+            })
+            ScrollView {
+                LazyVStack {
+                    ForEach(state.allKnownTags.filter { tag.isEmpty || $0.localizedCaseInsensitiveContains(tag) }, id: \.self) { name in
+                        action(name, item.displayTags.contains(name) ? "checkmark" : "tag") {
+                            close()
+                            Task { await state.toggleTagOnSelected(name) }
+                        }
+                    }
+                }
+            }.frame(height: 190)
+        }
+    }
+}

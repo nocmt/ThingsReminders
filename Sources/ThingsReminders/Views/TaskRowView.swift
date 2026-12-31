@@ -307,6 +307,10 @@ struct TaskRowView: View {
                     .foregroundStyle(item.priority == .high ? ThingsTheme.overdueRed : (item.priority == .medium ? Color.orange : ThingsTheme.accentBlue))
             }
 
+            if item.isPinned {
+                Image(systemName: "pin.fill").foregroundStyle(ThingsTheme.accentBlue).font(.system(size: 12))
+            }
+
             Text(item.title.isEmpty ? "无标题待办" : item.title)
                 .font(.system(size: 13.5, weight: .regular))
                 .foregroundStyle(item.isCompleted ? .secondary : .primary)
@@ -580,7 +584,11 @@ struct TaskRowView: View {
                 Circle()
                     .fill(parentList.map { Color(hex: $0.colorHex) } ?? ThingsTheme.accentBlue)
                     .frame(width: 7, height: 7)
-                Text(item.title.isEmpty ? "无标题待办" : item.title)
+                if item.isPinned {
+                Image(systemName: "pin.fill").foregroundStyle(ThingsTheme.accentBlue).font(.system(size: 12))
+            }
+
+            Text(item.title.isEmpty ? "无标题待办" : item.title)
                     .font(.system(size: 12.5, weight: .medium))
                     .lineLimit(1)
             }
