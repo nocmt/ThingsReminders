@@ -3125,9 +3125,25 @@ public final class AppState {
 
     // MARK: - Quick Find
 
-    public func quickFindResults(query: String) -> [QuickFindMatch] {
+    public func quickFindResults(
+        query: String,
+        filter: QuickFindFilter = QuickFindFilter(),
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [QuickFindMatch] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         var matches: [QuickFindMatch] = []
+
+        if filter.isActive {
+            let matchesFilter = filter.predicate(now: now, calendar: calendar)
+            let inactive = inactiveListIDs
+            return openReminders.filter { item in
+                !inactive.contains(item.listID) && matchesFilter(item)
+                    && (trimmed.isEmpty || matchesSearch(item, query: trimmed))
+            }
+            .sorted(by: Self.defaultSort)
+            .map(reminderMatch)
+        }
 
         // 1. Smart lists & User lists
         for smart in SmartList.allCases {
@@ -3236,12 +3252,7 @@ public final class AppState {
                 .map { $0 }
         } else {
             matchingReminders = reminders
-                .filter { item in
-                    item.title.lowercased().contains(trimmed)
-                        || item.notesBody.lowercased().contains(trimmed)
-                        || item.checklist.contains(where: { $0.title.lowercased().contains(trimmed) })
-                        || item.displayTags.contains(where: { $0.lowercased().contains(trimmed) })
-                }
+                .filter { matchesSearch($0, query: trimmed) }
                 .sorted { lhs, rhs in
                     if lhs.isCompleted != rhs.isCompleted {
                         return !lhs.isCompleted
@@ -3257,19 +3268,24 @@ public final class AppState {
                 .map { $0 }
         }
 
-        for item in matchingReminders {
-            let parentList = list(for: item.listID)
-            let label = parentList?.qualifiedDisplayTitle ?? "提醒事项"
-            matches.append(
-                .reminder(
-                    item,
-                    listTitle: label,
-                    listColorHex: parentList?.colorHex ?? "#509CFF"
-                )
-            )
-        }
-
+        matches.append(contentsOf: matchingReminders.map(reminderMatch))
         return matches
+    }
+
+    private func matchesSearch(_ item: ReminderItem, query: String) -> Bool {
+        item.title.lowercased().contains(query)
+            || item.notesBody.lowercased().contains(query)
+            || item.checklist.contains(where: { $0.title.lowercased().contains(query) })
+            || item.displayTags.contains(where: { $0.lowercased().contains(query) })
+    }
+
+    private func reminderMatch(_ item: ReminderItem) -> QuickFindMatch {
+        let parentList = list(for: item.listID)
+        return .reminder(
+            item,
+            listTitle: parentList?.qualifiedDisplayTitle ?? "提醒事项",
+            listColorHex: parentList?.colorHex ?? "#509CFF"
+        )
     }
 
     public func activateQuickFindMatch(_ match: QuickFindMatch) {
@@ -3282,6 +3298,7 @@ public final class AppState {
             selectedTagFilter = tag
         case .reminder(let item, _, _):
             let dest = destinationForReminder(item)
+            selectedTagFilter = nil
             preserveSelectionOnNextNavigation = true
             selectedDestination = dest
             if dest == .smart(.logbook),
