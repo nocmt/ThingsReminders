@@ -70,14 +70,14 @@ struct MovePopoverView: View {
     var body: some View {
         let items = filteredOptions
         VStack(alignment: .leading, spacing: 8) {
-            Text(selectedCount > 1 ? "移动 \(selectedCount) 项到…" : "移动到分区或项目")
+            Text(selectedCount > 1 ? "移动 \(selectedCount) 项到…" : "移动到清单或子清单")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
 
             IMEAwareTextField(
                 text: $query,
-                placeholder: "筛选分区或项目…",
+                placeholder: "筛选清单或子清单…",
                 font: .systemFont(ofSize: 12.5),
                 isBordered: true,
                 autoFocus: true,
@@ -146,7 +146,7 @@ struct MovePopoverView: View {
                                                 .foregroundStyle(ThingsTheme.accentBlue)
                                         }
                                     case .area(let area):
-                                        Image(systemName: "shippingbox")
+                                        Image(systemName: "folder")
                                             .font(.system(size: 11.5))
                                             .foregroundStyle(Color(hex: area.colorHex))
                                             .frame(width: 14)

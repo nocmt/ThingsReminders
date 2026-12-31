@@ -116,11 +116,11 @@ struct ProjectProgressBadge: View {
     }
 
     private var accessibilityText: String {
-        guard total > 0 else { return "项目暂无任务" }
+        guard total > 0 else { return "清单暂无任务" }
         if isComplete {
-            return "项目已完成，\(completed)/\(total)"
+            return "清单已完成，\(completed)/\(total)"
         }
-        return "项目完成度 \(percentage)%，已完成 \(completed)/\(total)"
+        return "清单完成度 \(percentage)%，已完成 \(completed)/\(total)"
     }
 
     var body: some View {
@@ -204,7 +204,7 @@ struct ProjectProgressBadge: View {
             .padding(.vertical, 3)
             .background(Capsule().fill(effectiveColor.opacity(total > 0 ? 0.16 : 0.10)))
             .overlay(Capsule().stroke(effectiveColor.opacity(total > 0 ? 0.30 : 0.18), lineWidth: 0.5))
-            .help(total > 0 ? "项目完成度 \(percentage)%（已完成 \(completed)/\(total)）" : "项目暂无任务")
+            .help(total > 0 ? "清单完成度 \(percentage)%（已完成 \(completed)/\(total)）" : "清单暂无任务")
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText)
         }

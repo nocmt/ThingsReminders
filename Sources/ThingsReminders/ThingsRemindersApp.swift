@@ -163,7 +163,7 @@ private struct AppCommands: Commands {
 
             Divider()
 
-            Button("新建项目…") {
+            Button("新建子清单…") {
                 guard canRunGlobalShortcuts, let state = activeState else { return }
                 switch state.selectedDestination {
                 case .area(let areaName):
@@ -179,7 +179,7 @@ private struct AppCommands: Commands {
             .keyboardShortcut("n", modifiers: [.command, .option])
             .disabled(!canRunGlobalShortcuts)
 
-            Button("新建分区…") {
+            Button("新建清单…") {
                 guard canRunGlobalShortcuts, let state = activeState else { return }
                 state.isNewListSheetPresented = true
             }
@@ -224,7 +224,7 @@ private struct AppCommands: Commands {
             .keyboardShortcut("d", modifiers: .command)
             .disabled(!canActOnSelection)
 
-            Button("转换为项目") {
+            Button("转换为子清单") {
                 guard canActOnSelection, let state = activeState, state.activeSelectedIDs.count == 1 else { return }
                 Task { await state.convertSelectedToProject() }
             }

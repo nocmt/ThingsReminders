@@ -27,26 +27,42 @@ struct SidebarView: View {
 
         VStack(spacing: 0) {
             if !activeAreas.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 7) {
-                        ForEach(activeAreas) { area in
-                            Button {
-                                state.selectedDestination = .area(area.name)
-                            } label: {
-                                VStack(spacing: 5) {
-                                    Image(systemName: "folder").font(.system(size: 15))
-                                        .frame(width: 30, height: 30)
-                                        .foregroundStyle(Color(hex: "#4C74F5"))
-                                        .background(Color(hex: "#4C74F5").opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-                                    Text(area.name).lineLimit(1).font(.system(size: 12))
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 7) {
+                            ForEach(activeAreas) { area in
+                                Button {
+                                    state.selectedDestination = .area(area.name)
+                                } label: {
+                                    VStack(spacing: 5) {
+                                        Image(systemName: selectedDestination == .area(area.name) ? "folder.fill" : "folder")
+                                            .font(.system(size: 16))
+                                            .frame(width: 30, height: 30)
+                                            .foregroundStyle(Color(hex: area.colorHex))
+                                            .background(Color(hex: area.colorHex).opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                                        Text(area.name).lineLimit(1).font(.system(size: 12))
+                                    }
+                                    .frame(width: 55, height: 59)
+                                    .contentShape(Rectangle())
+                                }.buttonStyle(.plain).help(area.name).id(area.name)
+                                .accessibilityLabel(area.name)
+                                .contextMenu {
+                                    Button("添加子清单…") { addChild(to: area.name) }
+                                        .disabled(!area.allowsContentModifications)
                                 }
-                                .frame(width: 55, height: 59)
-                                .contentShape(Rectangle())
-                            }.buttonStyle(.plain).help(area.name)
+                            }
+                        }.padding(.horizontal, 10)
+                    }
+                    .frame(height: 74)
+                    .onChange(of: selectedDestination, initial: true) { _, dest in
+                        switch dest {
+                        case .area(let name): proxy.scrollTo(name, anchor: .center)
+                        case .project(let id):
+                            if let name = state.projectList(for: id)?.areaName { proxy.scrollTo(name, anchor: .center) }
+                        case .smart: break
                         }
-                    }.padding(.horizontal, 10)
+                    }
                 }
-                .frame(height: 74)
                 Divider().padding(.horizontal, 12)
             } else {
                 Color.clear.frame(height: 34)
@@ -69,21 +85,12 @@ struct SidebarView: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Menu {
-                            Button("新建项目…") {
-                                state.newProjectAreaName = defaultAreaNameForNewProject()
-                                state.isNewProjectSheetPresented = true
-                            }
-                            Button("新建分区…") { state.isNewListSheetPresented = true }
-                        } label: {
-                            Image(systemName: "plus").font(.system(size: 15))
-                                .frame(width: 28, height: 28).contentShape(Rectangle())
+                        Button { state.isNewListSheetPresented = true } label: {
+                            Image(systemName: "plus").font(.system(size: 16, weight: .medium))
+                                .frame(width: 32, height: 30).contentShape(Rectangle())
                         }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .help("新建项目或分区")
-                        .accessibilityLabel("新建项目或分区")
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .help("添加清单").accessibilityLabel("添加清单")
                     }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 4)
@@ -103,7 +110,7 @@ struct SidebarView: View {
                         standaloneProjectBottomDropZone(lastProjectID: standaloneProjects.last?.id)
                     }
 
-                    // Areas with nested collapsible Projects (backed by "分区/项目" native lists)
+                    // Areas with nested collapsible Projects (backed by "清单/子清单" native lists)
                     ForEach(Array(activeAreas.enumerated()), id: \.element.id) { index, area in
                         areaSection(
                             area,
@@ -123,13 +130,14 @@ struct SidebarView: View {
                         Text("标签").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 11)
                         ForEach(state.allKnownTags, id: \.self) { tag in
                             Button {
-                                state.selectedDestination = state.bestDestination(forTag: tag)
-                                state.selectedTagFilter = tag
+                                state.browseTag(tag)
                             } label: {
                                 Label(tag, systemImage: "tag")
                                     .font(.system(size: 14)).lineLimit(1)
                                     .padding(.horizontal, 12)
                                     .frame(maxWidth: .infinity, minHeight: 35, alignment: .leading)
+                                    .background(state.selectedDestination == .smart(.tagged) && state.selectedTagFilter == tag
+                                                ? Color.secondary.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
                                     .contentShape(Rectangle())
                             }.buttonStyle(.plain)
                         }
@@ -236,16 +244,9 @@ struct SidebarView: View {
         autoExpandAreaName = nil
     }
 
-    private func defaultAreaNameForNewProject() -> String? {
-        switch state.selectedDestination {
-        case .area(let areaName):
-            return areaName
-        case .project(let listID):
-            let area = state.projectList(for: listID)?.areaName
-            return (area?.isEmpty == false) ? area : nil
-        case .smart:
-            return nil
-        }
+    private func addChild(to name: String) {
+        state.newProjectAreaName = name
+        state.isNewProjectSheetPresented = true
     }
 
     private func smartRow(_ smart: SmartList, selectedDestination: SidebarDestination) -> some View {
@@ -415,7 +416,7 @@ struct SidebarView: View {
 
         HStack(spacing: 4) {
             HStack(spacing: 9) {
-                Image(systemName: "shippingbox")
+                Image(systemName: "folder")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Color(hex: area.colorHex))
                     .frame(width: 18)
@@ -442,6 +443,14 @@ struct SidebarView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
 
+            if area.allowsContentModifications {
+                Button { addChild(to: area.name) } label: {
+                    Image(systemName: "plus").font(.system(size: 14))
+                        .frame(width: 26, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .help("添加子清单").accessibilityLabel("添加子清单")
+            }
             if !projects.isEmpty {
                 Button {
                     withAnimation(.easeOut(duration: 0.14)) {
@@ -456,7 +465,7 @@ struct SidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.trailing, 6)
-                .accessibilityLabel(isCollapsed ? "展开分区" : "折叠分区")
+                .accessibilityLabel(isCollapsed ? "展开清单" : "折叠清单")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -485,7 +494,7 @@ struct SidebarView: View {
             return NSItemProvider(object: "\(Self.areaDragPrefix)\(area.name)" as NSString)
         } preview: {
             HStack(spacing: 6) {
-                Image(systemName: "shippingbox")
+                Image(systemName: "folder")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Color(hex: area.colorHex))
                 Text(area.name)
@@ -565,20 +574,20 @@ struct SidebarView: View {
             Button("在新窗口中打开") {
                 openWindow(id: "main", value: WindowOpenRequest(destination: .area(area.name)))
             }
-            Button("在此分区新建项目…") {
+            Button("添加子清单…") {
                 state.newProjectAreaName = area.name
                 state.isNewProjectSheetPresented = true
             }
             if area.allowsContentModifications {
-                Button("归档分区") {
+                Button("归档清单") {
                     Task { await state.archiveArea(named: area.name) }
                 }
                 Divider()
-                Button("编辑分区…") {
+                Button("编辑清单…") {
                     state.areaBeingEdited = area
                 }
                 Divider()
-                Button(projects.isEmpty ? "删除分区" : "删除分区（含 \(projects.count) 个项目）", role: .destructive) {
+                Button(projects.isEmpty ? "删除清单" : "删除清单（含 \(projects.count) 个子清单）", role: .destructive) {
                     Task { await state.deleteArea(named: area.name) }
                 }
             }
@@ -787,11 +796,11 @@ struct SidebarView: View {
                 Button("移到某天") {
                     Task { await state.setProjectSomeday(listID: proj.id, isSomeday: true) }
                 }
-                Button("归档项目") {
+                Button("归档子清单") {
                     Task { await state.archiveProject(listID: proj.id) }
                 }
                 if !siblingProjects.isEmpty {
-                    Menu("合并到项目") {
+                    Menu("合并到子清单") {
                         ForEach(siblingProjects) { target in
                             Button(target.displayTitle) {
                                 state.requestMergeProject(sourceListID: proj.id, into: target.id)
@@ -801,7 +810,7 @@ struct SidebarView: View {
                 }
             }
             if !activeAreas.isEmpty {
-                Menu("移动到分区") {
+                Menu("移动到清单") {
                     ForEach(activeAreas) { area in
                         Button(area.name) {
                             Task { await state.moveProject(listID: proj.id, toAreaName: area.name) }
@@ -810,11 +819,11 @@ struct SidebarView: View {
                 }
             }
             if proj.allowsContentModifications {
-                Button("编辑项目…") {
+                Button("编辑子清单…") {
                     state.projectListBeingEdited = proj
                 }
                 Divider()
-                Button("删除项目", role: .destructive) {
+                Button("删除子清单", role: .destructive) {
                     Task { await state.deleteProject(listID: proj.id) }
                 }
             }
@@ -894,31 +903,19 @@ struct SidebarView: View {
         }()
         let siblingProjects = area.projectLists.filter { $0.id != proj.id }
 
-        return HStack(spacing: 6) {
-            CircularProgressPie(
-                completed: progress.completed,
-                total: progress.total,
-                color: Color(hex: proj.colorHex),
-                size: 13.5
-            )
-            .frame(width: 15)
-
-            Text(proj.displayTitle)
-                .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-
+        return HStack(spacing: 9) {
+            Image(systemName: "line.3.horizontal").font(.system(size: 14, weight: .medium))
+                .frame(width: 18)
+            Text(proj.displayTitle).font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                .lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 2)
-
-            ProjectProgressBadge(
-                completed: progress.completed,
-                total: progress.total,
-                color: Color(hex: proj.colorHex),
-                style: .fraction
-            )
-            .fixedSize(horizontal: true, vertical: false)
+            if progress.total > progress.completed {
+                Text("\(progress.total - progress.completed)").font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Circle().fill(Color(hex: proj.colorHex)).frame(width: 8, height: 8)
         }
+        .frame(minHeight: 26)
         .padding(.leading, 26)
         .padding(.trailing, 8)
         .padding(.vertical, 5)
@@ -1019,11 +1016,11 @@ struct SidebarView: View {
                 Button("移到某天") {
                     Task { await state.setProjectSomeday(listID: proj.id, isSomeday: true) }
                 }
-                Button("归档项目") {
+                Button("归档子清单") {
                     Task { await state.archiveProject(listID: proj.id) }
                 }
                 if !siblingProjects.isEmpty {
-                    Menu("合并到项目") {
+                    Menu("合并到子清单") {
                         ForEach(siblingProjects) { target in
                             Button(target.displayTitle) {
                                 state.requestMergeProject(sourceListID: proj.id, into: target.id)
@@ -1033,9 +1030,9 @@ struct SidebarView: View {
                 }
             }
             if proj.allowsContentModifications || activeAreas.count > 1 {
-                Menu("移动到分区") {
+                Menu("移动到清单") {
                     if proj.allowsContentModifications && proj.hasArea {
-                        Button("无分区（独立项目）") {
+                        Button("独立清单") {
                             Task { await state.moveProject(listID: proj.id, toAreaName: nil) }
                         }
                         if activeAreas.contains(where: { $0.name != proj.areaName }) {
@@ -1052,11 +1049,11 @@ struct SidebarView: View {
                 }
             }
             if proj.allowsContentModifications {
-                Button("编辑项目…") {
+                Button("编辑子清单…") {
                     state.projectListBeingEdited = proj
                 }
                 Divider()
-                Button("删除项目", role: .destructive) {
+                Button("删除子清单", role: .destructive) {
                     Task { await state.deleteProject(listID: proj.id) }
                 }
             }
@@ -1179,7 +1176,7 @@ struct SidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.trailing, 6)
-                .accessibilityLabel(isCollapsed ? "展开分区" : "折叠分区")
+                .accessibilityLabel(isCollapsed ? "展开清单" : "折叠清单")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1189,7 +1186,7 @@ struct SidebarView: View {
         )
         .contextMenu {
             if area.allowsContentModifications {
-                Button("取消归档分区") {
+                Button("取消归档清单") {
                     Task { await state.unarchiveArea(named: area.name) }
                 }
             }
@@ -1198,7 +1195,7 @@ struct SidebarView: View {
             }
             if area.allowsContentModifications {
                 Divider()
-                Button(area.projectLists.isEmpty ? "删除分区" : "删除分区（含 \(area.projectLists.count) 个项目）", role: .destructive) {
+                Button(area.projectLists.isEmpty ? "删除清单" : "删除清单（含 \(area.projectLists.count) 个子清单）", role: .destructive) {
                     Task { await state.deleteArea(named: area.name) }
                 }
             }
@@ -1270,7 +1267,7 @@ struct SidebarView: View {
         }
         .contextMenu {
             if proj.allowsContentModifications {
-                Button("取消归档项目") {
+                Button("取消归档子清单") {
                     Task { await state.unarchiveProject(listID: proj.id) }
                 }
             }
@@ -1279,7 +1276,7 @@ struct SidebarView: View {
             }
             if proj.allowsContentModifications {
                 Divider()
-                Button("删除项目", role: .destructive) {
+                Button("删除子清单", role: .destructive) {
                     Task { await state.deleteProject(listID: proj.id) }
                 }
             }
@@ -1316,12 +1313,12 @@ struct AreaEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(isEditing ? "编辑分区" : "新建分区")
+            Text(isEditing ? "编辑清单" : "新建清单")
                 .font(.system(size: 16, weight: .semibold))
 
             IMEAwareTextField(
                 text: $name,
-                placeholder: "分区名称（如：工作、生活）",
+                placeholder: "清单名称（如：工作、生活）",
                 font: .systemFont(ofSize: 13),
                 isBordered: true,
                 autoFocus: true,
@@ -1330,7 +1327,7 @@ struct AreaEditorSheet: View {
             )
 
             if case .edit(let area) = mode, !area.projectLists.isEmpty {
-                Text("将同步更新此分区下 \(area.projectLists.count) 个项目的列表前缀。")
+                Text("将同步更新此清单下 \(area.projectLists.count) 个子清单的列表前缀。")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
@@ -1412,12 +1409,12 @@ struct ProjectEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("编辑项目")
+            Text("编辑子清单")
                 .font(.system(size: 16, weight: .semibold))
 
             IMEAwareTextField(
                 text: $title,
-                placeholder: "项目名称",
+                placeholder: "子清单名称",
                 font: .systemFont(ofSize: 13),
                 isBordered: true,
                 autoFocus: true,
@@ -1425,7 +1422,7 @@ struct ProjectEditorSheet: View {
                 onSubmit: { saveAndDismiss() }
             )
 
-            Text("在提醒事项中保存为：\(ReminderList.formattedProjectListTitle(area: projectList.areaName, project: title.isEmpty ? "项目名" : title, archived: projectList.isArchived, someday: projectList.isSomeday))")
+            Text("在提醒事项中保存为：\(ReminderList.formattedProjectListTitle(area: projectList.areaName, project: title.isEmpty ? "子清单名" : title, archived: projectList.isArchived, someday: projectList.isSomeday))")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
 
@@ -1476,124 +1473,6 @@ struct ProjectEditorSheet: View {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         onSave(trimmed, selectedHex)
-        dismiss()
-    }
-}
-
-struct NewProjectSheet: View {
-    private static let noAreaTag = "__NO_AREA__"
-    private static let newAreaTag = "__NEW_AREA__"
-
-    @Bindable var state: AppState
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var title = ""
-    @State private var selectedAreaSelection: String
-    @State private var customAreaName = ""
-
-    init(state: AppState, defaultAreaName: String?) {
-        self.state = state
-        let initial: String
-        if let defaultAreaName, !defaultAreaName.isEmpty, !state.isAreaArchived(defaultAreaName) {
-            initial = defaultAreaName
-        } else {
-            initial = Self.noAreaTag
-        }
-        _selectedAreaSelection = State(initialValue: initial)
-    }
-
-    private var isNoAreaSelected: Bool {
-        selectedAreaSelection == Self.noAreaTag
-    }
-
-    private var resolvedAreaName: String {
-        if isNoAreaSelected {
-            return ""
-        }
-        if selectedAreaSelection == Self.newAreaTag {
-            return ReminderList.sanitizedAreaName(customAreaName)
-        }
-        return ReminderList.sanitizedAreaName(selectedAreaSelection)
-    }
-
-    private var canCreate: Bool {
-        let hasTitle = !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return hasTitle && (isNoAreaSelected || !resolvedAreaName.isEmpty)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                CircularProgressPie(completed: 0, total: 1, color: ThingsTheme.accentBlue, size: 16, isDecorative: true)
-                Text("新建项目")
-                    .font(.system(size: 16, weight: .semibold))
-            }
-
-            IMEAwareTextField(
-                text: $title,
-                placeholder: "项目名称",
-                font: .systemFont(ofSize: 13),
-                isBordered: true,
-                autoFocus: true,
-                onSubmit: { createAndDismiss() }
-            )
-
-            let activeAreas = state.areaGroups
-            Picker("所属分区", selection: $selectedAreaSelection) {
-                Text("无分区（独立项目）").tag(Self.noAreaTag)
-                Divider()
-                ForEach(activeAreas) { area in
-                    Text(area.name).tag(area.name)
-                }
-                if !activeAreas.isEmpty {
-                    Divider()
-                }
-                Text("新建分区…").tag(Self.newAreaTag)
-            }
-
-            if selectedAreaSelection == Self.newAreaTag {
-                IMEAwareTextField(
-                    text: $customAreaName,
-                    placeholder: "输入新分区名称（如：工作）",
-                    font: .systemFont(ofSize: 13),
-                    isBordered: true,
-                    onSubmit: { createAndDismiss() }
-                )
-            }
-
-            let previewArea = isNoAreaSelected ? "" : (resolvedAreaName.isEmpty ? "分区" : resolvedAreaName)
-            let previewTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            Text("在提醒事项中保存为：\(ReminderList.formattedProjectListTitle(area: previewArea, project: previewTitle.isEmpty ? "项目名" : previewTitle))")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-
-            HStack {
-                Spacer()
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("创建项目") {
-                    createAndDismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(ThingsTheme.accentBlue)
-                .disabled(!canCreate)
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(20)
-        .frame(width: 370)
-    }
-
-    private func createAndDismiss() {
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        if isNoAreaSelected {
-            Task { await state.createProject(title: trimmed, inAreaName: nil) }
-        } else {
-            let area = resolvedAreaName
-            guard !area.isEmpty else { return }
-            Task { await state.createProject(title: trimmed, inAreaName: area) }
-        }
         dismiss()
     }
 }

@@ -1669,6 +1669,11 @@ public final class AppState {
         }
     }
 
+    public func visibleGroups(in name: String) -> [ReminderList] {
+        let all = areaGroup(named: name)?.projectLists ?? []
+        return isAreaArchived(name) ? all : all.filter { !isProjectArchived($0) && !isProjectSomeday($0) }
+    }
+
     public func areaDirectTasks(for areaName: String, includeCompleted: Bool = false) -> [ReminderItem] {
         guard let group = areaGroup(named: areaName), !group.directLists.isEmpty else { return [] }
         let directIDs = Set(group.directLists.map(\.id))
@@ -2281,7 +2286,7 @@ public final class AppState {
             }
             return moved > 0
 
-        case .trash, .week, .calendar, .matrix:
+        case .tagged, .trash, .week, .calendar, .matrix:
             return false
         }
     }
@@ -2395,6 +2400,7 @@ public final class AppState {
 
     public var currentTitle: String {
         switch selectedDestination {
+        case .smart(.tagged): return selectedTagFilter.map { "#" + $0 } ?? "所有任务"
         case .smart(let smart): return smart.title
         case .area(let areaName): return areaName
         case .project(let listID): return list(for: listID)?.displayTitle ?? "项目"
@@ -2412,8 +2418,8 @@ public final class AppState {
     public var currentEmptyMessage: String {
         switch selectedDestination {
         case .smart(let smart): return smart.emptyMessage
-        case .area: return "此分区暂无项目或待办"
-        case .project: return "此项目暂无待办事项"
+        case .area: return "此清单暂无子清单或任务"
+        case .project: return "此清单暂无任务"
         }
     }
 
@@ -2967,7 +2973,7 @@ public final class AppState {
     public func sidebarBadgeCount(for smartList: SmartList, now: Date = Date(), calendar: Calendar = .current) -> Int {
         switch smartList {
         case .trash: return bridge.trashEntries.count
-        case .week, .calendar, .matrix, .logbook:
+        case .tagged, .week, .calendar, .matrix, .logbook:
             return 0
         case .inbox, .today, .upcoming, .anytime, .someday:
             guard let snapshot = sidebarCountsForCurrentDay(now: now, calendar: calendar) else {
@@ -2979,7 +2985,7 @@ public final class AppState {
             case .upcoming: return snapshot.upcoming
             case .anytime: return snapshot.anytime
             case .someday: return snapshot.someday
-            case .trash, .week, .calendar, .matrix, .logbook: return 0
+            case .tagged, .trash, .week, .calendar, .matrix, .logbook: return 0
             }
         }
     }
@@ -3036,11 +3042,13 @@ public final class AppState {
             return anytimeSections(now: now, calendar: calendar).flatMap(\.items)
         case .smart(.someday):
             return somedayReminders()
+        case .smart(.tagged): return tagBrowserItems
         case .smart(.trash): return []
         case .smart(.logbook):
             return Array(sortedCompletedReminders.prefix(max(1, logbookDisplayLimit)))
         case .area(let areaName):
-            return areaDirectTasks(for: areaName, includeCompleted: showCompletedInUserList)
+            return visibleGroups(in: areaName).flatMap { projectTasks(for: $0.id, includeCompleted: showCompletedInUserList) }
+                + areaDirectTasks(for: areaName, includeCompleted: showCompletedInUserList)
         case .project(let listID):
             return projectTasks(for: listID, includeCompleted: showCompletedInUserList)
         }
@@ -3135,14 +3143,31 @@ public final class AppState {
             let items = reminders(onDay: calendarSelectedDate, includeCompleted: showCompletedInUserList, calendar: calendar).filter(matchesTagFilter)
             return displayEntries(for: items, includeCompletedChildren: showCompletedInUserList).map(\.id)
         case .area(let areaName):
+            let grouped = visibleGroups(in: areaName).flatMap { group in
+                let items = projectTasks(for: group.id, includeCompleted: showCompletedInUserList).filter(matchesTagFilter)
+                return displayEntries(for: items, includeCompletedChildren: showCompletedInUserList).map(\.id)
+            }
             let items = areaDirectTasks(for: areaName, includeCompleted: showCompletedInUserList).filter(matchesTagFilter)
-            return displayEntries(for: items, includeCompletedChildren: showCompletedInUserList).map(\.id)
+            return grouped + displayEntries(for: items, includeCompletedChildren: showCompletedInUserList).map(\.id)
         case .project(let listID):
             let items = projectTasks(for: listID, includeCompleted: showCompletedInUserList).filter(matchesTagFilter)
             return displayEntries(for: items, includeCompletedChildren: showCompletedInUserList).map(\.id)
+        case .smart(.tagged): return tagBrowserItems.filter(matchesTagFilter).map(\.id)
         case .smart(.trash), .smart(.logbook):
             return []
         }
+    }
+
+    public var tagBrowserItems: [ReminderItem] {
+        let excluded = inactiveListIDs
+        return openReminders.filter { !excluded.contains($0.listID) && !$0.isCanceled }
+            .sorted(by: Self.defaultSort)
+    }
+
+    public func browseTag(_ tag: String) {
+        selectedDestination = .smart(.tagged)
+        clearSelection()
+        selectedTagFilter = tag
     }
 
     public func bestDestination(forTag tag: String, now: Date = Date(), calendar: Calendar = .current) -> SidebarDestination {
@@ -3222,7 +3247,7 @@ public final class AppState {
                     .destination(
                         .area(area.name),
                         title: area.name,
-                        subtitle: "分区",
+                        subtitle: "清单",
                         colorHex: area.colorHex,
                         systemImage: "shippingbox"
                     )
@@ -3238,7 +3263,7 @@ public final class AppState {
                     .destination(
                         .project(proj.id),
                         title: proj.displayTitle,
-                        subtitle: proj.hasArea ? "项目 · \(proj.areaName)" : "项目",
+                        subtitle: proj.hasArea ? "子清单 · \(proj.areaName)" : "独立清单",
                         colorHex: proj.colorHex,
                         systemImage: "circle.dotted"
                     )
@@ -3350,8 +3375,7 @@ public final class AppState {
         case .destination(let destination, _, _, _, _):
             selectedDestination = destination
         case .tag(let tag, _):
-            selectedDestination = bestDestination(forTag: tag)
-            selectedTagFilter = tag
+            browseTag(tag)
         case .reminder(let item, _, _):
             let dest = destinationForReminder(item)
             selectedTagFilter = nil
@@ -4045,6 +4069,44 @@ public final class AppState {
         }
     }
 
+    /// The plain list holds ungrouped tasks. A child is stored as "parent/child".
+    @discardableResult
+    public func addWorkspaceList(name: String, parent: String?, colorHex: String,
+                                 standalone: Bool = false) async -> Bool {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard authState == .fullAccess else {
+            errorMessage = RemindersStoreError.permissionDenied.localizedDescription
+            return false
+        }
+        guard !clean.isEmpty, !clean.contains(where: { $0 == "/" || $0 == "／" || $0.isNewline }) else {
+            errorMessage = "请输入有效名称，名称中不能包含斜杠或换行"
+            return false
+        }
+        if let parent {
+            guard let group = areaGroups.first(where: { $0.name == parent }), group.allowsContentModifications else {
+                errorMessage = "上级清单不可用或只读"
+                return false
+            }
+        } else if !standalone {
+            guard !Self.reservedAreaNames.contains(clean.lowercased()), clean != "回收站",
+                  areaGroup(named: clean) == nil, !lists.contains(where: { $0.title.caseInsensitiveCompare(clean) == .orderedSame }) else {
+                errorMessage = "已有同名清单或名称已被系统占用"
+                return false
+            }
+        }
+        errorMessage = nil
+        if parent != nil || standalone {
+            await createProject(title: clean, inAreaName: parent, colorHex: colorHex)
+            guard errorMessage == nil, case .project = selectedDestination else { return false }
+            if let parent { collapsedAreaIDs.remove(parent) }
+        } else {
+            await createArea(name: clean, colorHex: colorHex)
+            guard errorMessage == nil, selectedDestination == .area(clean) else { return false }
+        }
+        bridge.cachedLists = lists
+        return true
+    }
+
     public func createArea(name: String, colorHex: String) async {
         let clean = ReminderList.sanitizedAreaName(name)
         guard !clean.isEmpty else { return }
@@ -4182,7 +4244,7 @@ public final class AppState {
         }
         let fullTitle = ReminderList.formattedProjectListTitle(area: cleanArea, project: cleanTitle)
         if lists.contains(where: { $0.title.caseInsensitiveCompare(fullTitle) == .orderedSame }) {
-            errorMessage = "已存在同名项目列表「\(fullTitle)」。"
+            errorMessage = "已存在同名子清单「\(fullTitle)」。"
             return
         }
         let existingGroup = cleanArea.isEmpty ? nil : areaGroup(named: cleanArea)
@@ -4205,7 +4267,7 @@ public final class AppState {
             }
             selectedDestination = .project(created.id)
             errorMessage = nil
-            let toastMsg = cleanArea.isEmpty ? "已创建项目「\(cleanTitle)」" : "已创建项目列表「\(fullTitle)」"
+            let toastMsg = cleanArea.isEmpty ? "已创建独立清单「\(cleanTitle)」" : "已创建子清单「\(fullTitle)」"
             showToast(UndoToast(message: toastMsg))
         } catch {
             errorMessage = error.localizedDescription
@@ -4218,7 +4280,7 @@ public final class AppState {
         guard !cleanTitle.isEmpty else { return }
         let fullTitle = ReminderList.formattedProjectListTitle(area: existing.areaName, project: cleanTitle, archived: existing.isArchived, someday: existing.isSomeday)
         if lists.contains(where: { $0.id != listID && $0.title.caseInsensitiveCompare(fullTitle) == .orderedSame }) {
-            errorMessage = "已存在同名项目列表「\(fullTitle)」。"
+            errorMessage = "已存在同名子清单「\(fullTitle)」。"
             return
         }
         let resolvedColor = colorHex ?? existing.colorHex
@@ -4494,7 +4556,7 @@ public final class AppState {
             ? ReminderList.somedayTitle(for: proj.title)
             : ReminderList.activeTitle(for: proj.title)
         if lists.contains(where: { $0.id != proj.id && $0.title.caseInsensitiveCompare(nextTitle) == .orderedSame }) {
-            errorMessage = "已存在同名项目列表「\(nextTitle)」。"
+            errorMessage = "已存在同名子清单「\(nextTitle)」。"
             return
         }
 
@@ -5116,7 +5178,7 @@ public final class AppState {
         case .smart(.calendar):
             await rescheduleTasks(ids: targets, toDay: calendarSelectedDate, calendar: calendar)
 
-        case .smart(.trash), .smart(.week), .smart(.matrix), .smart(.logbook):
+        case .smart(.tagged), .smart(.trash), .smart(.week), .smart(.matrix), .smart(.logbook):
             return
         }
         copiedReminderIDs = []
@@ -5156,7 +5218,7 @@ public final class AppState {
             targetListID = listID
         case .smart(.week):
             dueDate = calendar.startOfDay(for: now)
-        case .smart(.inbox), .smart(.matrix):
+        case .smart(.tagged), .smart(.inbox), .smart(.matrix):
             break
         }
         if let filter = selectedTagFilter, !tags.contains(where: { $0.caseInsensitiveCompare(filter) == .orderedSame }) {
@@ -5194,13 +5256,51 @@ public final class AppState {
 
     // MARK: - Mutations
 
+    public func locationTitle(_ location: TaskLocation) -> String {
+        switch location {
+        case .unfiled: return "未分区"
+        case .list(let name): return name
+        case .group(let id): return list(for: id)?.qualifiedDisplayTitle ?? "清单已移除"
+        }
+    }
+
+    private func resolveTaskLocation(_ location: TaskLocation) async -> ReminderList? {
+        let target: ReminderList?
+        switch location {
+        case .unfiled:
+            guard let unfiled = primaryInboxList else {
+                errorMessage = "没有可用的未分区清单，请选择任务所属的清单"
+                return nil
+            }
+            target = unfiled
+        case .list(let name):
+            guard areaGroups.contains(where: { $0.name == name }) else {
+                errorMessage = "清单已移除或归档，请重新选择"
+                return nil
+            }
+            guard let direct = await ensureDirectList(forArea: name) else { return nil }
+            target = direct
+        case .group(let id):
+            target = projectList(for: id)
+        }
+        guard let target, !target.isArchived, !target.isSomeday else {
+            errorMessage = "清单不可用，请重新选择"
+            return nil
+        }
+        guard target.allowsContentModifications else {
+            errorMessage = RemindersStoreError.listNotModifiable.localizedDescription
+            return nil
+        }
+        return target
+    }
+
     /// Write only after Return. Preserve the typed text on errors for retry.
-    public func addInlineTask(_ raw: String, recognize: Bool = true,
+    public func addInlineTask(_ raw: String, recognize: Bool = true, location: TaskLocation? = nil,
                               now: Date = Date(), calendar: Calendar = .current) async -> Bool {
         let title = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard authState == .fullAccess, selectedDestination != .smart(.trash), !title.isEmpty else { return false }
         let destination = selectedDestination
-        var draft = ReminderDraft(title: title, listID: primaryInboxList?.id)
+        var draft = ReminderDraft(title: title)
         if let tag = selectedTagFilter { draft.tags = [tag] }
         switch destination {
         case .smart(.today), .smart(.week): draft.dueDate = calendar.startOfDay(for: now)
@@ -5208,16 +5308,10 @@ public final class AppState {
         case .smart(.someday): draft.tags.append("某天")
         case .smart(.anytime): draft.tags.append("anytime")
         case .smart(.calendar): draft.dueDate = calendar.startOfDay(for: calendarSelectedDate)
-        case .area(let area):
-            guard let list = await ensureDirectList(forArea: area) else { return false }
-            draft.listID = list.id
-        case .project(let id): draft.listID = id
         default: break
         }
-        if let id = draft.listID, list(for: id)?.allowsContentModifications == false {
-            errorMessage = RemindersStoreError.listNotModifiable.localizedDescription
-            return false
-        }
+        guard let target = await resolveTaskLocation(location ?? TaskLocation(destination: destination)) else { return false }
+        draft.listID = target.id
         if recognize { draft.recognizeSchedule(now: now, calendar: calendar) }
         do {
             let item = try await store.createReminder(draft)
@@ -5226,7 +5320,7 @@ public final class AppState {
                 selectSingle(id: item.id)
             }
             errorMessage = nil
-            let message = "已添加「\(item.title)」"
+            let message = "已添加到「\(target.qualifiedDisplayTitle)」"
             recordUndo(description: message, snapshots: [UndoSnapshot(previous: nil, after: item)])
             showToast(UndoToast(message: message, canUndo: true))
             return true
@@ -5264,7 +5358,7 @@ public final class AppState {
         case .smart(.matrix):
             isQuickEntryPresented = true
             return
-        case .smart(.inbox):
+        case .smart(.inbox), .smart(.tagged):
             break
         case .smart(.today), .smart(.week):
             dueDate = cal.startOfDay(for: now)
@@ -5309,11 +5403,18 @@ public final class AppState {
         }
     }
 
-    public func createTaskFromQuickEntry(_ draft: ReminderDraft, targetAreaName: String? = nil) async {
-        guard authState == .fullAccess else { return }
+    @discardableResult
+    public func createTaskFromQuickEntry(_ draft: ReminderDraft, targetAreaName: String? = nil) async -> Bool {
+        guard authState == .fullAccess else { return false }
         var resolvedDraft = draft
         if let targetAreaName {
-            resolvedDraft.listID = await ensureDirectList(forArea: targetAreaName)?.id
+            guard let list = await resolveTaskLocation(.list(targetAreaName)) else { return false }
+            resolvedDraft.listID = list.id
+        } else if let id = draft.listID {
+            guard let list = list(for: id), list.allowsContentModifications, !list.isArchived, !list.isSomeday else {
+                errorMessage = "所选清单不可用或只读"
+                return false
+            }
         }
         do {
             let created = try await store.createReminder(resolvedDraft)
@@ -5324,8 +5425,10 @@ public final class AppState {
             let msg = "已添加到「\(listLabel)」"
             recordUndo(description: msg, snapshots: [UndoSnapshot(previous: nil, after: created)])
             showToast(UndoToast(message: msg, canUndo: true))
+            return true
         } catch {
             errorMessage = error.localizedDescription
+            return false
         }
     }
 

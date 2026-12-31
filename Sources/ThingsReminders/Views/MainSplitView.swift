@@ -73,9 +73,7 @@ struct MainSplitView: View {
             ShortcutsHelpSheet(globalQuickEntryShortcut: state.bridge.globalQuickEntryHotkey.displayShortcut)
         }
         .sheet(isPresented: $state.isNewListSheetPresented) {
-            AreaEditorSheet(mode: .create) { name, colorHex in
-                Task { await state.createArea(name: name, colorHex: colorHex) }
-            }
+            AddListSheet(state: state)
         }
         .sheet(item: $state.areaBeingEdited) { area in
             AreaEditorSheet(mode: .edit(area)) { newName, colorHex in
@@ -88,13 +86,13 @@ struct MainSplitView: View {
             }
         }
         .sheet(isPresented: $state.isNewProjectSheetPresented) {
-            NewProjectSheet(state: state, defaultAreaName: state.newProjectAreaName)
+            AddListSheet(state: state, parent: state.newProjectAreaName, standalone: state.newProjectAreaName == nil)
         }
         .sheet(isPresented: $state.isThings3ImportPresented) {
             Things3ImportSheet(state: state)
         }
         .alert(
-            "合并项目",
+            "合并子清单",
             isPresented: Binding(
                 get: { state.pendingMergeRequest != nil },
                 set: { if !$0 { state.cancelPendingMerge() } }
@@ -108,7 +106,7 @@ struct MainSplitView: View {
                 Task { await state.confirmPendingMerge() }
             }
         } message: { req in
-            Text("将把「\(req.sourceTitle)」中的 \(req.taskCount) 项任务移动到「\(req.targetTitle)」，并删除原项目列表「\(req.sourceTitle)」。")
+            Text("将把「\(req.sourceTitle)」中的 \(req.taskCount) 项任务移动到「\(req.targetTitle)」，并删除原清单「\(req.sourceTitle)」。")
         }
         .task {
             await state.bootstrap()

@@ -47,6 +47,8 @@ struct QuickEntrySheet: View {
     @State private var title = ""
     @State private var notes = ""
     @State private var tagsInput = ""
+    @State private var saving = false
+    @State private var saveError: String?
     @State private var selectedTarget: String
     @State private var includeDate = false
     @State private var dueDate: Date
@@ -108,7 +110,7 @@ struct QuickEntrySheet: View {
         }
 
         _priority = State(initialValue: initialPriority)
-        if !defaultToInbox, state.selectedDestination == .smart(.matrix), let tag = state.selectedTagFilter {
+        if !defaultToInbox, let tag = state.selectedTagFilter {
             _tagsInput = State(initialValue: tag)
         }
         _selectedTarget = State(initialValue: initialTarget)
@@ -200,18 +202,18 @@ struct QuickEntrySheet: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.07)))
 
             HStack(spacing: 10) {
-                Picker("位置", selection: $selectedTarget) {
-                    Text("未分区").tag("inbox")
+                Picker("清单", selection: $selectedTarget) {
+                    Text("未分区").tag("inbox").disabled(state.primaryInboxList == nil)
                     if !state.areaGroups.isEmpty {
                         Divider()
                         ForEach(state.areaGroups) { area in
-                            Text("分区 · \(area.name)").tag("area:\(area.name)")
+                            Text(area.name).tag("area:\(area.name)").disabled(!area.allowsContentModifications)
                         }
                     }
                     if !state.allProjectLists.isEmpty {
                         Divider()
                         ForEach(state.allProjectLists) { proj in
-                            Text("项目 · \(proj.qualifiedDisplayTitle)").tag("project:\(proj.id)")
+                            Text(proj.qualifiedDisplayTitle).tag("project:\(proj.id)").disabled(!proj.allowsContentModifications)
                         }
                     }
                 }
@@ -303,6 +305,7 @@ struct QuickEntrySheet: View {
                 )
             }
 
+            if let saveError { Text(saveError).font(.callout).foregroundStyle(.red) }
             Divider().padding(.top, 2)
 
             HStack {
@@ -321,7 +324,7 @@ struct QuickEntrySheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(ThingsTheme.accentBlue)
-                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(saving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .keyboardShortcut(.return, modifiers: .command)
             }
         }
@@ -360,6 +363,10 @@ struct QuickEntrySheet: View {
 
         let finalDeadline = includeDeadline ? cal.startOfDay(for: deadlineDate) : nil
 
+        guard selectedTarget != "inbox" || state.primaryInboxList != nil else {
+            saveError = "没有可用的未分区清单，请选择任务所属的清单"
+            return
+        }
         var resolvedListID = state.primaryInboxList?.id
         var targetAreaName: String?
         if selectedTarget.hasPrefix("area:") {
@@ -382,11 +389,16 @@ struct QuickEntrySheet: View {
             recurrenceRule: (match != nil || (includeDate && !isSomeday)) ? recurrencePreset.rule : nil
         )
 
-        let capturedState = state
+        guard !saving else { return }
+        saving = true
         Task {
-            await capturedState.createTaskFromQuickEntry(draft, targetAreaName: targetAreaName)
+            defer { saving = false }
+            if await state.createTaskFromQuickEntry(draft, targetAreaName: targetAreaName) {
+                closeSheet()
+            } else {
+                saveError = state.errorMessage ?? "无法创建任务，请重试"
+            }
         }
-        closeSheet()
     }
 
     private func closeSheet() {

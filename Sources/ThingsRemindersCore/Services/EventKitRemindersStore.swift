@@ -171,7 +171,10 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
 
         let ekReminder = EKReminder(eventStore: store)
         let targetCalendar: EKCalendar
-        if let listID = draft.listID, let target = store.calendar(withIdentifier: listID) {
+        if let listID = draft.listID {
+            guard let target = store.calendar(withIdentifier: listID) else {
+                throw RemindersStoreError.listNotFound(listID)
+            }
             targetCalendar = target
         } else if let defaultCal = store.defaultCalendarForNewReminders() {
             targetCalendar = defaultCal

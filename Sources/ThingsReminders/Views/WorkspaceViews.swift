@@ -67,6 +67,48 @@ struct InlineTaskEntry: View {
     @State private var recognize = true
     @State private var submitting = false
     @State private var focusRequest: UUID?
+    @State private var chosenLocation: TaskLocation?
+
+    private var location: TaskLocation {
+        chosenLocation ?? TaskLocation(destination: state.selectedDestination)
+    }
+
+    private var locationPicker: some View {
+        Menu {
+            locationButton(.unfiled, title: "未分区", enabled: state.primaryInboxList != nil)
+            ForEach(state.areaGroups) { area in
+                Divider()
+                locationButton(.list(area.name), title: area.name, enabled: area.directList?.allowsContentModifications ?? area.allowsContentModifications)
+                ForEach(state.visibleGroups(in: area.name)) { child in
+                    locationButton(.group(child.id), title: "　" + child.displayTitle, enabled: child.allowsContentModifications)
+                }
+            }
+            if !state.standaloneProjects.isEmpty { Divider() }
+            ForEach(state.standaloneProjects) { project in
+                locationButton(.group(project.id), title: project.displayTitle, enabled: project.allowsContentModifications)
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "folder")
+                Text(state.locationTitle(location)).lineLimit(1).truncationMode(.head)
+                Image(systemName: "chevron.down").font(.system(size: 9))
+            }
+            .font(.system(size: 12)).foregroundStyle(.secondary)
+            .frame(maxWidth: 105, minHeight: 30, alignment: .trailing).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .accessibilityLabel("选择任务清单").help("添加到「\(state.locationTitle(location))」")
+    }
+
+    private func locationButton(_ target: TaskLocation, title: String, enabled: Bool) -> some View {
+        Button {
+            chosenLocation = target
+            focus()
+        } label: {
+            if target == location { Label(title, systemImage: "checkmark") } else { Text(title) }
+        }
+        .disabled(!enabled)
+    }
 
     private var inferred: TaskDateRecognition? {
         guard recognize, !text.isEmpty else { return nil }
@@ -96,7 +138,7 @@ struct InlineTaskEntry: View {
                     NSApp.keyWindow?.makeFirstResponder(nil)
                 })
                 .id(focusRequest)
-                if submitting { ProgressView().controlSize(.small) }
+                if submitting { ProgressView().controlSize(.small) } else { locationPicker }
             }
             .padding(.leading, 6).padding(.trailing, 10).frame(height: 39)
             .background(Color.secondary.opacity(0.065), in: RoundedRectangle(cornerRadius: 10))
@@ -113,6 +155,7 @@ struct InlineTaskEntry: View {
             }
         }
         .onChange(of: text) { _, value in if value.isEmpty { recognize = true } }
+        .onChange(of: state.selectedDestination) { _, _ in chosenLocation = nil }
         .onChange(of: state.inlineEntryRequest) { _, _ in focus() }
     }
 
@@ -125,10 +168,11 @@ struct InlineTaskEntry: View {
         guard !submitting else { return }
         let input = text
         let parse = recognize
+        let target = location
         submitting = true
         Task {
             defer { submitting = false }
-            if await state.addInlineTask(input, recognize: parse), text == input { text = "" }
+            if await state.addInlineTask(input, recognize: parse, location: target), text == input { text = "" }
         }
     }
 }

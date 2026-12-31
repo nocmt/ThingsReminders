@@ -18,6 +18,7 @@ struct TaskListView: View {
         case upcoming([ReminderSection])
         case anytime([ReminderSection])
         case trash
+        case tagged([ReminderItem])
         case someday([ReminderItem])
         case area(String, [ReminderItem])
         case project(String, [ReminderItem])
@@ -35,7 +36,7 @@ struct TaskListView: View {
                 }
             }
             switch self {
-            case .inbox(let items), .someday(let items), .area(_, let items), .project(_, let items):
+            case .tagged(let items), .inbox(let items), .someday(let items), .area(_, let items), .project(_, let items):
                 collect(items)
             case .today(let daytime, let evening):
                 collect(daytime)
@@ -68,6 +69,7 @@ struct TaskListView: View {
             return .upcoming(state.upcomingSections(now: now, calendar: calendar))
         case .smart(.anytime):
             return .anytime(state.anytimeSections(now: now, calendar: calendar))
+        case .smart(.tagged): return .tagged(state.tagBrowserItems)
         case .smart(.trash): return .trash
         case .smart(.someday):
             return .someday(state.somedayReminders())
@@ -94,7 +96,7 @@ struct TaskListView: View {
         let rowContext = makeRowContext(dateContext: dateContext)
         let tags: [String] = {
             switch resolved {
-            case .trash, .logbook, .calendar:
+            case .area, .trash, .logbook, .calendar:
                 return state.availableTagsForCurrentView(now: dateContext.now, calendar: dateContext.calendar)
             default:
                 return resolved.tags
@@ -302,14 +304,18 @@ struct TaskListView: View {
                 Text(state.currentTitle)
                     .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .help(state.currentTitle)
             case .area:
-                Image(systemName: "shippingbox")
+                Image(systemName: "folder")
                     .font(.system(size: 22, weight: .medium))
                     .foregroundStyle(Color(hex: state.currentAccentHex))
                     .accessibilityLabel(state.currentTitle)
                 Text(state.currentTitle)
                     .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .help(state.currentTitle)
             case .project(let listID):
                 if let proj = state.projectList(for: listID) {
                     let progress = state.listProgress(for: proj.id)
@@ -325,31 +331,27 @@ struct TaskListView: View {
                         Task { await state.renameProject(listID: proj.id, toNewProjectTitle: newTitle) }
                     }
                     .id(proj.id)
+                    .frame(minWidth: 80)
+                    .help(proj.displayTitle)
 
-                    ProjectProgressBadge(
-                        completed: progress.completed,
-                        total: progress.total,
-                        color: Color(hex: proj.colorHex),
-                        style: .header
-                    )
-
+                    // The pie already shows progress. Reserve space for the editable title first.
                     if proj.hasArea {
                         Button {
                             state.selectedDestination = .area(proj.areaName)
                         } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "shippingbox")
-                                    .font(.system(size: 10.5))
-                                Text(proj.areaName)
-                                    .font(.system(size: 11.5, weight: .medium))
+                            ViewThatFits(in: .horizontal) {
+                                Label(proj.areaName, systemImage: "folder")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .fixedSize()
+                                Image(systemName: "folder").font(.system(size: 14))
                             }
+                            .frame(minHeight: 26)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.secondary.opacity(0.09)))
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help("前往分区「\(proj.areaName)」")
+                        .help("前往清单「\(proj.areaName)」")
+                        .accessibilityLabel("前往清单「\(proj.areaName)」")
                     }
                 } else {
                     Text(state.currentTitle)
@@ -419,8 +421,9 @@ struct TaskListView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "plus")
                                 .font(.system(size: 11, weight: .semibold))
-                            Text("项目")
+                            Text("子清单")
                                 .font(.system(size: 12))
+                                .fixedSize()
                         }
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
@@ -428,14 +431,15 @@ struct TaskListView: View {
                         .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
                     }
                     .buttonStyle(.plain)
-                    .help("在此分区新建项目 (⌥⌘N)")
+                    .help("添加子清单 (⌥⌘N)")
+                    .disabled(!currentArea.allowsContentModifications)
                 }
 
                 showCompletedToggleButton
 
                 if currentArea.allowsContentModifications {
                     Menu {
-                        Button(isArchived ? "取消归档分区" : "归档分区") {
+                        Button(isArchived ? "取消归档清单" : "归档清单") {
                             Task {
                                 if isArchived {
                                     await state.unarchiveArea(named: currentArea.name)
@@ -445,11 +449,11 @@ struct TaskListView: View {
                             }
                         }
                         Divider()
-                        Button("编辑分区…") {
+                        Button("编辑清单…") {
                             state.areaBeingEdited = currentArea
                         }
                         Divider()
-                        Button(currentArea.projectLists.isEmpty ? "删除分区" : "删除分区（含 \(currentArea.projectLists.count) 个项目）", role: .destructive) {
+                        Button(currentArea.projectLists.isEmpty ? "删除清单" : "删除清单（含 \(currentArea.projectLists.count) 个子清单）", role: .destructive) {
                             Task { await state.deleteArea(named: currentArea.name) }
                         }
                     } label: {
@@ -524,7 +528,7 @@ struct TaskListView: View {
                         }
                     }
                     if proj.allowsContentModifications {
-                        Button(isArchived ? "取消归档项目" : "归档项目") {
+                        Button(isArchived ? "取消归档子清单" : "归档子清单") {
                             Task {
                                 if isArchived {
                                     await state.unarchiveProject(listID: proj.id)
@@ -535,9 +539,9 @@ struct TaskListView: View {
                         }
                     }
                     if proj.allowsContentModifications && (proj.hasArea || !areaGroups.isEmpty) {
-                        Menu("移动到分区") {
+                        Menu("移动到清单") {
                             if proj.hasArea {
-                                Button("无分区（独立项目）") {
+                                Button("独立清单") {
                                     Task { await state.moveProject(listID: proj.id, toAreaName: nil) }
                                 }
                                 if areaGroups.contains(where: { $0.name != proj.areaName }) {
@@ -555,11 +559,11 @@ struct TaskListView: View {
                     }
                     if proj.allowsContentModifications {
                         Divider()
-                        Button("编辑项目…") {
+                        Button("编辑子清单…") {
                             state.projectListBeingEdited = proj
                         }
                         Divider()
-                        Button("删除项目", role: .destructive) {
+                        Button("删除子清单", role: .destructive) {
                             Task { await state.deleteProject(listID: proj.id) }
                         }
                     }
@@ -673,6 +677,15 @@ struct TaskListView: View {
     @ViewBuilder
     private func contentForDestination(resolved: ResolvedDestinationData, context: TaskRowContext) -> some View {
         switch resolved {
+        case .tagged(let rawItems):
+            let matches = rawItems.filter(state.matchesTagFilter)
+            if matches.isEmpty {
+                emptyState(icon: "tag", message: "暂无匹配的任务", color: ThingsTheme.accentBlue)
+            } else {
+                ForEach(state.displayEntries(for: matches, includeCompletedChildren: false, allowNesting: false)) { entry in
+                    taskEntryRow(entry, showListName: true, context: context)
+                }
+            }
         case .inbox(let rawItems):
             let items = rawItems.filter(state.matchesTagFilter)
             flatTaskList(items, showListName: false, context: context)
@@ -847,7 +860,7 @@ struct TaskListView: View {
         } else {
             if !projects.isEmpty {
                 HStack {
-                    Text("项目")
+                    Text("子清单")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -873,6 +886,8 @@ struct TaskListView: View {
                         Text(proj.displayTitle)
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .help(proj.displayTitle)
                         if proj.hasArea {
                             Text(proj.areaName)
                                 .font(.system(size: 10.5, weight: .medium))
@@ -923,15 +938,15 @@ struct TaskListView: View {
                             openWindow(id: "main", value: WindowOpenRequest(destination: .project(proj.id)))
                         }
                         if proj.allowsContentModifications {
-                            Button("归档项目") {
+                            Button("归档子清单") {
                                 Task { await state.archiveProject(listID: proj.id) }
                             }
                             Divider()
-                            Button("编辑项目…") {
+                            Button("编辑子清单…") {
                                 state.projectListBeingEdited = proj
                             }
                             Divider()
-                            Button("删除项目", role: .destructive) {
+                            Button("删除子清单", role: .destructive) {
                                 Task { await state.deleteProject(listID: proj.id) }
                             }
                         }
@@ -957,19 +972,16 @@ struct TaskListView: View {
     @ViewBuilder
     private func areaContentView(areaName: String, rawDirectTasks: [ReminderItem], context: TaskRowContext) -> some View {
         let areaGroups = state.areaGroups
-        let allProjects = state.areaGroup(named: areaName)?.projectLists ?? []
-        let projects = state.isAreaArchived(areaName)
-            ? allProjects
-            : allProjects.filter { !state.isProjectArchived($0) && !state.isProjectSomeday($0) }
+        let projects = state.visibleGroups(in: areaName)
         let directTasks = rawDirectTasks.filter(state.matchesTagFilter)
         let areaColor = Color(hex: state.currentAccentHex)
 
         if projects.isEmpty && directTasks.isEmpty {
-            emptyState(icon: "shippingbox", message: state.currentEmptyMessage, color: areaColor)
+            emptyState(icon: "folder", message: state.currentEmptyMessage, color: areaColor)
         } else {
             if !projects.isEmpty {
                 HStack {
-                    Text("项目")
+                    Text("子清单")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -1012,6 +1024,8 @@ struct TaskListView: View {
                         Text(proj.displayTitle)
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .help(proj.displayTitle)
                         Spacer()
                         ProjectProgressBadge(
                             completed: progress.completed,
@@ -1124,7 +1138,7 @@ struct TaskListView: View {
                                 Task { await state.setProjectSomeday(listID: proj.id, isSomeday: true) }
                             }
                             if !siblingProjects.isEmpty {
-                                Menu("合并到项目") {
+                                Menu("合并到子清单") {
                                     ForEach(siblingProjects) { target in
                                         Button(target.displayTitle) {
                                             state.requestMergeProject(sourceListID: proj.id, into: target.id)
@@ -1134,7 +1148,7 @@ struct TaskListView: View {
                             }
                         }
                         if proj.allowsContentModifications {
-                            Button(isProjArchived ? "取消归档项目" : "归档项目") {
+                            Button(isProjArchived ? "取消归档子清单" : "归档子清单") {
                                 Task {
                                     if isProjArchived {
                                         await state.unarchiveProject(listID: proj.id)
@@ -1145,9 +1159,9 @@ struct TaskListView: View {
                             }
                         }
                         if proj.allowsContentModifications || areaGroups.count > 1 {
-                            Menu("移动到分区") {
+                            Menu("移动到清单") {
                                 if proj.allowsContentModifications && proj.hasArea {
-                                    Button("无分区（独立项目）") {
+                                    Button("独立清单") {
                                         Task { await state.moveProject(listID: proj.id, toAreaName: nil) }
                                     }
                                     if areaGroups.contains(where: { $0.name != proj.areaName }) {
@@ -1164,16 +1178,21 @@ struct TaskListView: View {
                             }
                         }
                         if proj.allowsContentModifications {
-                            Button("编辑项目…") {
+                            Button("编辑子清单…") {
                                 state.projectListBeingEdited = proj
                             }
                             Divider()
-                            Button("删除项目", role: .destructive) {
+                            Button("删除子清单", role: .destructive) {
                                 Task { await state.deleteProject(listID: proj.id) }
                             }
                         }
                     }
                     .padding(.bottom, 3)
+                    let tasks = state.projectTasks(for: proj.id, includeCompleted: state.showCompletedInUserList)
+                        .filter(state.matchesTagFilter)
+                    ForEach(state.displayEntries(for: tasks, includeCompletedChildren: state.showCompletedInUserList)) { entry in
+                        taskEntryRow(entry, showListName: false, context: context)
+                    }
                 }
 
                 if projects.count > 1 {
@@ -1219,10 +1238,12 @@ struct TaskListView: View {
 
             if !directTasks.isEmpty {
                 if !projects.isEmpty {
-                    Divider()
-                        .opacity(0.45)
+                    Text("未分组")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 12)
+                        .padding(.top, 10)
+                        .padding(.bottom, 4)
                 }
                 ForEach(state.displayEntries(for: directTasks, includeCompletedChildren: state.showCompletedInUserList)) { entry in
                     taskEntryRow(entry, showListName: false, context: context)
@@ -1520,6 +1541,17 @@ struct TaskListView: View {
                 }
                 return true
             case .area(let areaName):
+                if state.projectList(for: item.listID) != nil {
+                    Task { @MainActor in
+                        if ids.contains(where: { state.reminder(for: $0)?.listID != item.listID }) {
+                            guard await state.handleDrop(payload, ontoProject: item.listID) else { return }
+                        }
+                        for id in ids where id != item.id {
+                            state.reorderTask(id: id, beforeID: item.id, inBucket: SidebarDestination.project(item.listID).id)
+                        }
+                    }
+                    return true
+                }
                 let directIDs = Set(state.areaGroup(named: areaName)?.directLists.map(\.id) ?? [])
                 Task { @MainActor in
                     let needsMove = ids.contains { id in
@@ -1558,7 +1590,7 @@ struct TaskListView: View {
     private var iconForCurrentDestination: String {
         switch state.selectedDestination {
         case .smart(let smart): return smart.systemImage
-        case .area: return "shippingbox"
+        case .area: return "folder"
         case .project: return "checklist"
         }
     }

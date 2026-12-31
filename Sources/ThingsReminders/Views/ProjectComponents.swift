@@ -17,8 +17,8 @@ struct ProjectHeaderTitleField: View {
     var body: some View {
         IMEAwareTextField(
             text: $draft,
-            placeholder: "项目名称",
-            font: .systemFont(ofSize: 24, weight: .bold),
+            placeholder: "清单名称",
+            font: .systemFont(ofSize: 19, weight: .bold),
             isEnabled: projectList.allowsContentModifications,
             onSubmit: commit,
             onCancel: {

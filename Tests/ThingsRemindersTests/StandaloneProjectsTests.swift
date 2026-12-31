@@ -77,7 +77,7 @@ struct StandaloneProjectsTests {
         }
         if case .destination(_, let title, let subtitle, _, _) = destMatch {
             #expect(title == "搬家计划")
-            #expect(subtitle == "项目")
+            #expect(subtitle == "独立清单")
         } else {
             Issue.record("Expected quickFind destination match for standalone project")
         }

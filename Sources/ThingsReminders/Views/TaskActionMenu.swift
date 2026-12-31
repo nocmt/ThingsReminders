@@ -225,7 +225,7 @@ struct TaskActionMenu: View {
                 NSPasteboard.general.setString(item.title, forType: .string)
                 close()
             }
-            action("转换为项目", "folder.badge.plus") { close(); Task { await state.convertSelectedToProject() } }
+            action("转换为子清单", "folder.badge.plus") { close(); Task { await state.convertSelectedToProject() } }
         }
     }
 
