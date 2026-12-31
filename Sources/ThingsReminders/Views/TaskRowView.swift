@@ -357,7 +357,7 @@ struct TaskRowView: View {
                     .background(Capsule().fill(Color.secondary.opacity(0.09)))
                 }
                 .buttonStyle(.plain)
-                .help(isSubtasksCollapsed ? "展开子待办" : "折叠子待办")
+                .help(isSubtasksCollapsed ? "展开子任务" : "折叠子任务")
             }
 
             if let rule = item.recurrenceRule {
@@ -477,7 +477,7 @@ struct TaskRowView: View {
                 onExpand()
             }
             if let onRequestAddSubtask {
-                Button("添加子待办…") {
+                Button("添加子任务…") {
                     onRequestAddSubtask()
                 }
             }
@@ -687,7 +687,7 @@ struct TaskRowView: View {
                         Image(systemName: "list.bullet.indent")
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(.secondary)
-                        Text("子待办")
+                        Text("子任务")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.secondary)
                         if subtaskProgress.total > 0 {
@@ -722,7 +722,7 @@ struct TaskRowView: View {
                                     onOpenSubtask?(sub.id)
                                 }
                             } label: {
-                                Text(sub.title.isEmpty ? "无标题子待办" : sub.title)
+                                Text(sub.title.isEmpty ? "无标题子任务" : sub.title)
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(sub.isCompleted ? .secondary : .primary)
                                     .strikethrough(sub.isCompleted, color: .secondary.opacity(0.6))
@@ -731,7 +731,7 @@ struct TaskRowView: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .help("打开子待办详情")
+                            .help("打开子任务详情")
 
                             if sub.notesBody.contains(where: { !$0.isWhitespace }) {
                                 Image(systemName: "doc.text")
@@ -767,12 +767,15 @@ struct TaskRowView: View {
                                 Button {
                                     onDeleteSubtask(sub.id)
                                 } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 9.5))
-                                        .foregroundStyle(.tertiary)
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 28, height: 28)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .help("删除子待办")
+                                .help("删除子任务")
+                                .accessibilityLabel("删除子任务「\(sub.title)」")
                             }
                         }
                         .padding(.vertical, 1)
@@ -785,7 +788,7 @@ struct TaskRowView: View {
                             .frame(width: 14)
                         IMEAwareTextField(
                             text: $newSubtaskTitle,
-                            placeholder: "添加子待办，回车创建",
+                            placeholder: "添加子任务，回车创建",
                             font: .systemFont(ofSize: 12.5),
                             autoFocus: focusSubtaskOnAppear,
                             onSubmit: { appendSubtaskItem() },
@@ -1020,7 +1023,7 @@ struct TaskRowView: View {
                             subtaskFocusToken = UUID()
                         }
                     } label: {
-                        actionLabel(icon: "list.bullet.indent", title: "子待办")
+                        actionLabel(icon: "list.bullet.indent", title: "子任务")
                     }
                     .buttonStyle(.plain)
                     .help("添加子任务")

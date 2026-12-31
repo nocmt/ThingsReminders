@@ -180,12 +180,37 @@ private struct TaskDetail: View {
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
             }
             ForEach(children) { child in
+                let editable = state.list(for: child.listID)?.allowsContentModifications == true
                 HStack(spacing: 9) {
                     ThingsCheckbox(isCompleted: child.isCompleted, priority: child.priority) {
                         Task { await state.toggleComplete(id: child.id) }
-                    }.disabled(state.list(for: child.listID)?.allowsContentModifications != true)
-                    Text(child.title).strikethrough(child.isCompleted).font(.system(size: 14.5))
-                }.frame(minHeight: 27)
+                    }
+                    .disabled(!editable)
+                    Text(child.title)
+                        .strikethrough(child.isCompleted)
+                        .font(.system(size: 14.5))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if editable {
+                        Button(role: .destructive) { deleteChild(child) } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 14))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 30, height: 30)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("删除子任务")
+                        .accessibilityLabel("删除子任务「\(child.title)」")
+                    }
+                }
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+                .contextMenu {
+                    if editable {
+                        Button("删除子任务", systemImage: "trash", role: .destructive) { deleteChild(child) }
+                    }
+                }
+                .disabled(state.bridge.pendingTrashIDs.contains(child.id))
             }
             if writable {
                 if addition == .subtask {
@@ -194,6 +219,15 @@ private struct TaskDetail: View {
                     addButton(.subtask, "添加子任务")
                 }
             }
+        }
+    }
+
+    private func deleteChild(_ child: ReminderItem) {
+        Task {
+            // The inspector selection is the parent. Only trash this particular child.
+            guard state.directSubtasks(of: item.id).contains(where: { $0.id == child.id }),
+                  state.list(for: child.listID)?.allowsContentModifications == true else { return }
+            await state.deleteItem(id: child.id)
         }
     }
 

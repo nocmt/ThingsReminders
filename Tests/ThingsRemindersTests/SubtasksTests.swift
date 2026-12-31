@@ -4,6 +4,34 @@ import Testing
 
 @Suite("Subtasks Tests")
 struct SubtasksTests {
+    @MainActor
+    @Test func trashOneChildWhileInspectingParentAndRestoreIt() async throws {
+        let store = MockRemindersStore()
+        store.lists = [ReminderList(id: "work", title: "工作/验收")]
+        store.reminders = [ReminderItem(id: "root", listID: "work", title: "验收")]
+        let state = AppState(store: store)
+        await state.bootstrap()
+        state.selectedDestination = .project("work")
+        state.selectSingle(id: "root")
+        let a = await state.createSubtask(title: "截图", parentID: "root")
+        let b = await state.createSubtask(title: "反馈", parentID: "root")
+        let child = try #require(a)
+        let sibling = try #require(b)
+        await state.deleteItem(id: child.id)
+        #expect(state.selectedReminderID == "root")
+        #expect(state.directSubtasks(of: "root").map(\.id) == [sibling.id])
+        #expect(state.bridge.trashEntries.map(\.id) == [child.id])
+        await state.undo()
+        #expect(state.directSubtasks(of: "root").count == 2)
+        await state.redo()
+        let fresh = AppState(store: store)
+        await fresh.bootstrap()
+        let entry = try #require(fresh.bridge.trashEntries.first)
+        await fresh.restoreFromTrash(entry)
+        #expect(Set(fresh.directSubtasks(of: "root").map(\.id)) == [child.id, sibling.id])
+        #expect(fresh.bridge.trashEntries.isEmpty)
+    }
+
     @Test("NotesCodec round-trips [parent:<id>] cleanly without leaking into body")
     func notesCodecParentMarkerRoundTrip() {
         let deadline = NotesCodec.parseDeadlineDate("2026-12-31")!
