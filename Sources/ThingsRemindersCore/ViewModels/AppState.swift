@@ -266,6 +266,7 @@ public final class AppState {
 
     public var isQuickFindPresented: Bool = false
     public var quickFindInitialQuery: String = ""
+    public var isQuickNavigation = false
     public var isWeeklyExportPresented = false
     public var isQuickEntryPresented: Bool = false
     public var isNewListSheetPresented: Bool = false
@@ -3323,8 +3324,7 @@ public final class AppState {
                     }
                     return Self.defaultSort(lhs, rhs)
                 }
-                .prefix(25)
-                .map { $0 }
+
         }
 
         matches.append(contentsOf: matchingReminders.map(reminderMatch))
@@ -3372,11 +3372,11 @@ public final class AppState {
     }
 
     private func destinationForReminder(_ item: ReminderItem, now: Date = Date(), calendar: Calendar = .current) -> SidebarDestination {
-        if let parent = list(for: item.listID), !inboxListIDs.contains(parent.id) {
-            return parent.isProjectList ? .project(parent.id) : .area(parent.areaName)
-        }
         if item.isCompleted {
             return .smart(.logbook)
+        }
+        if let parent = list(for: item.listID), !inboxListIDs.contains(parent.id) {
+            return parent.isProjectList ? .project(parent.id) : .area(parent.areaName)
         }
         if item.isSomeday {
             return .smart(.someday)

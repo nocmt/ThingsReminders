@@ -29,7 +29,7 @@ struct WorkspaceRail: View {
             railButton("四象限", "square.grid.2x2.fill", active: state.selectedDestination == .smart(.matrix)) {
                 state.selectedDestination = .smart(.matrix)
             }
-            railButton("搜索 (⌘F)", "magnifyingglass") { state.isQuickFindPresented = true }
+            railButton("搜索 (⌘F)", "magnifyingglass", active: state.isQuickFindPresented) { state.isQuickFindPresented = true }
             Spacer(minLength: 8)
             railButton("导出周报", "square.and.arrow.up") { state.isWeeklyExportPresented = true }
             railButton("刷新", "arrow.triangle.2.circlepath") { Task { await state.refresh() } }

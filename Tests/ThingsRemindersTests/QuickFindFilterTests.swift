@@ -36,6 +36,31 @@ struct QuickFindFilterTests {
         })
     }
 
+    @Test func groupedPagesShowAllMatchesAndNavigatePastFirstFive() async throws {
+        let state = await setup()
+        for i in 0..<33 {
+            state.reminders.append(ReminderItem(id: "q\(i)", listID: "work", title: "网站\(i)", tags: ["网站"]))
+        }
+        let results = state.quickFindResults(query: "网站")
+        let page = QuickFindPage(results)
+        #expect(page.headings[0] == .tasks)
+        #expect(page.rows[5].id == "more:任务")
+        #expect(page.headings[6] == .tags)
+        #expect(page.headings[7] == .lists)
+        let expanded = QuickFindPage(results, expanded: [.tasks])
+        #expect(expanded.rows.count == 35)
+        #expect(Set(expanded.rows.map(\.id)).count == 35)
+        #expect(QuickFindPage(results, navigation: true).rows.count == 1)
+    }
+
+    @Test func completedProjectMatchOpensLogbook() async throws {
+        let state = await setup()
+        let match = try #require(state.quickFindResults(query: "开会").first { $0.id == "rem:done" })
+        state.activateQuickFindMatch(match)
+        #expect(state.selectedDestination == .smart(.logbook))
+        #expect(state.selectedReminderID == "done")
+    }
+
     @Test func datesAndVisibility() async {
         let state = await setup()
         #expect(ids(state, .init(schedule: .overdue)) == ["late"])

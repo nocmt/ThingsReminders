@@ -452,6 +452,7 @@ private struct AppCommands: Commands {
 
             Button("跳转导航…") {
                 guard canRunGlobalShortcuts else { return }
+                activeState?.isQuickNavigation = true
                 activeState?.isQuickFindPresented = true
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
