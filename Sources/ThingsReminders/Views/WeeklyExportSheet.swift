@@ -3,9 +3,39 @@ import SwiftUI
 import UniformTypeIdentifiers
 import ThingsRemindersCore
 
+struct WeeklyExportOverlay: View {
+    let state: AppState
+
+    var body: some View {
+        ZStack {
+            Button(action: close) {
+                Color.black.opacity(0.36)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .ignoresSafeArea()
+            .help("点击弹窗外区域关闭")
+            .accessibilityLabel("关闭导出窗口")
+            WeeklyExportSheet(state: state, onClose: close)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.12))
+                }
+                .shadow(color: .black.opacity(0.32), radius: 28, y: 12)
+        }
+        .onExitCommand(perform: close)
+    }
+
+    private func close() {
+        state.isWeeklyExportPresented = false
+    }
+}
+
 struct WeeklyExportSheet: View {
     let state: AppState
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @State private var options = WeeklyMarkdownReport.Options(year: Calendar(identifier: .gregorian).component(.year, from: Date()))
     @State private var feedback = ""
     @State private var failed = false
@@ -21,8 +51,21 @@ struct WeeklyExportSheet: View {
                 Spacer()
                 Text("\(report.weekCount) 周 · \(report.count) 项任务 · 已完成 \(report.completedCount) 项")
                     .font(.system(size: 13).monospacedDigit()).foregroundStyle(.secondary)
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(Color.secondary.opacity(0.1), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("关闭")
+                .accessibilityLabel("关闭")
             }
-            .padding(.horizontal, 24)
+            .padding(.leading, 24)
+            .padding(.trailing, 18)
             .frame(height: 66)
             Divider()
             HStack(spacing: 0) {
@@ -178,21 +221,19 @@ struct WeeklyExportSheet: View {
 
     private func footer(_ report: WeeklyMarkdownReport) -> some View {
         HStack(spacing: 12) {
-            Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+            if options.period == .year {
+                Button("更新已有年报…") { save(report, update: true) }
+                    .help("只更新自动生成区域，保留区域外的手写总结")
+                    .disabled(report.count == 0 || state.isLoading)
+            }
             if !feedback.isEmpty {
                 Text(feedback).font(.callout).foregroundStyle(failed ? Color.red : Color.secondary)
                     .lineLimit(2).help(feedback)
             }
             Spacer(minLength: 0)
-            Group {
-                if options.period == .year {
-                    Button("更新已有年报…") { save(report, update: true) }
-                        .help("只更新自动生成区域，保留区域外的手写总结")
-                }
-                Button("另存为…") { save(report, update: false) }
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-            }
-            .disabled(report.count == 0 || state.isLoading)
+            Button("另存为…") { save(report, update: false) }
+                .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                .disabled(report.count == 0 || state.isLoading)
         }
         .controlSize(.large)
         .padding(.horizontal, 24)

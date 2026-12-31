@@ -45,14 +45,18 @@ struct MainSplitView: View {
                 QuickFindOverlay(state: state)
                     .transition(.opacity)
             }
+
+            if state.isWeeklyExportPresented && state.authState == .fullAccess {
+                WeeklyExportOverlay(state: state)
+                    .transition(.opacity)
+                    .zIndex(10)
+            }
         }
         .animation(.easeOut(duration: 0.14), value: state.isQuickFindPresented)
+        .animation(.easeOut(duration: 0.14), value: state.isWeeklyExportPresented)
         .navigationTitle(state.windowTitle)
         .focusedSceneValue(\.activeAppState, state)
         .background(ShortcutWindowHost(state: state))
-        .sheet(isPresented: $state.isWeeklyExportPresented) {
-            WeeklyExportSheet(state: state)
-        }
         .sheet(isPresented: $state.isQuickEntryPresented) {
             QuickEntrySheet(state: state)
         }
