@@ -8,7 +8,6 @@ struct MainSplitView: View {
     private var sidebarWidth: CGFloat { draggingWidth ?? state.bridge.sidebarWidth }
     @State private var dragStartWidth: CGFloat?
     @State private var isHoveringDivider = false
-    @State private var keyMonitor: KeyboardShortcutMonitor?
 
     var body: some View {
         ZStack {
@@ -50,17 +49,7 @@ struct MainSplitView: View {
         .animation(.easeOut(duration: 0.14), value: state.isQuickFindPresented)
         .navigationTitle(state.windowTitle)
         .focusedSceneValue(\.activeAppState, state)
-        .background(
-            WindowAccessor { window in
-                if let keyMonitor {
-                    keyMonitor.start(for: window)
-                } else {
-                    let monitor = KeyboardShortcutMonitor(state: state)
-                    monitor.start(for: window)
-                    keyMonitor = monitor
-                }
-            }
-        )
+        .background(ShortcutWindowHost(state: state))
         .sheet(isPresented: $state.isWeeklyExportPresented) {
             WeeklyExportSheet(state: state)
         }
@@ -71,7 +60,7 @@ struct MainSplitView: View {
             TagsManagerSheet(state: state)
         }
         .sheet(isPresented: $state.isShortcutsHelpPresented) {
-            ShortcutsHelpSheet(globalQuickEntryShortcut: state.bridge.globalQuickEntryHotkey.displayShortcut)
+            ShortcutsHelpSheet(bridge: state.bridge)
         }
         .sheet(isPresented: $state.isNewListSheetPresented) {
             AddListSheet(state: state)
@@ -113,8 +102,6 @@ struct MainSplitView: View {
             await state.bootstrap()
         }
         .onDisappear {
-            keyMonitor?.stop()
-            keyMonitor = nil
             if isHoveringDivider {
                 isHoveringDivider = false
                 NSCursor.pop()
@@ -165,37 +152,45 @@ struct MainSplitView: View {
     }
 }
 
-private struct WindowAccessor: NSViewRepresentable {
-    let onResolve: (NSWindow) -> Void
+/// Keep the monitor alive for the native window attachment, including SwiftUI updates.
+private struct ShortcutWindowHost: NSViewRepresentable {
+    let state: AppState
 
-    func makeNSView(context: Context) -> WindowObservingView {
-        let view = WindowObservingView()
-        view.onResolve = onResolve
+    func makeNSView(context: Context) -> ShortcutHostView {
+        let view = ShortcutHostView()
+        view.bind(state)
         return view
     }
 
-    func updateNSView(_ nsView: WindowObservingView, context: Context) {
-        nsView.onResolve = onResolve
-        nsView.notifyIfAttached()
+    func updateNSView(_ view: ShortcutHostView, context: Context) {
+        view.bind(state)
+    }
+
+    static func dismantleNSView(_ view: ShortcutHostView, coordinator: ()) {
+        view.bind(nil)
     }
 }
 
-private final class WindowObservingView: NSView {
-    var onResolve: ((NSWindow) -> Void)?
-    private weak var lastResolvedWindow: NSWindow?
+private final class ShortcutHostView: NSView {
+    private weak var state: AppState?
+    private var monitor: KeyboardShortcutMonitor?
+
+    func bind(_ newState: AppState?) {
+        guard state !== newState else { return }
+        monitor?.stop()
+        state = newState
+        monitor = newState.map(KeyboardShortcutMonitor.init(state:))
+        if let window { monitor?.start(for: window) }
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        notifyIfAttached()
+        if let window {
+            monitor?.start(for: window)
+        } else {
+            monitor?.stop()
+        }
     }
 
-    func notifyIfAttached() {
-        guard let window else {
-            lastResolvedWindow = nil
-            return
-        }
-        guard window !== lastResolvedWindow else { return }
-        lastResolvedWindow = window
-        onResolve?(window)
-    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

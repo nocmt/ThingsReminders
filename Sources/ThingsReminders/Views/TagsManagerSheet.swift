@@ -112,13 +112,10 @@ struct TagsManagerSheet: View {
                 Text("标签管理")
                     .font(.system(size: 16, weight: .semibold))
                 Spacer()
-                Text("⌃⌘T")
-                    .font(.system(size: 11, weight: .medium).monospaced())
-                    .foregroundStyle(.tertiary)
             }
 
             if tags.isEmpty {
-                Text("暂无标签。在任意待办中按 ⇧⌘T 或在备注里写入 #标签 即可创建。")
+                Text("暂无标签。在任务详情中点标签图标，或在备注里写入 #标签 即可创建。")
                     .font(.system(size: 12.5))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)

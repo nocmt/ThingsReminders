@@ -124,7 +124,6 @@ private struct AppCommands: Commands {
                     sharedBridge.onRequestGlobalQuickEntry?()
                 }
             }
-            .keyboardShortcut("n", modifiers: [.command, .shift])
             .disabled(activeState != nil && !canRunGlobalShortcuts)
 
             Menu("全局快速录入快捷键") {
@@ -162,7 +161,6 @@ private struct AppCommands: Commands {
             Button("新建窗口") {
                 openWindow(id: "main", value: WindowOpenRequest(destination: activeState?.selectedDestination ?? .smart(.today)))
             }
-            .keyboardShortcut("n", modifiers: [.command, .control])
 
             Divider()
 
@@ -179,21 +177,18 @@ private struct AppCommands: Commands {
                 }
                 state.isNewProjectSheetPresented = true
             }
-            .keyboardShortcut("n", modifiers: [.command, .option])
             .disabled(!canRunGlobalShortcuts)
 
             Button("新建清单…") {
                 guard canRunGlobalShortcuts, let state = activeState else { return }
                 state.isNewListSheetPresented = true
             }
-            .keyboardShortcut("n", modifiers: [.command, .option, .shift])
             .disabled(!canRunGlobalShortcuts)
 
             Button("在当前窗口中同步") {
                 guard let state = activeState else { return }
                 Task { await state.refresh() }
             }
-            .keyboardShortcut("r", modifiers: [.command, .option])
             .disabled(activeState == nil)
 
             Divider()
@@ -207,7 +202,8 @@ private struct AppCommands: Commands {
 
         CommandMenu("待办") {
             Button("标记完成 / 重新打开") {
-                guard canActOnSelection, let state = activeState else { return }
+                guard canActOnSelection, let state = activeState,
+                      !(NSApp.keyWindow?.firstResponder is NSTextView) else { return }
                 Task { await state.toggleCompleteSelected() }
             }
             .keyboardShortcut("k", modifiers: .command)
@@ -217,28 +213,24 @@ private struct AppCommands: Commands {
                 guard canActOnSelection, let state = activeState else { return }
                 Task { await state.cancelSelected() }
             }
-            .keyboardShortcut("k", modifiers: [.command, .option])
             .disabled(!canActOnSelection)
 
             Button("复制待办") {
                 guard canActOnSelection, let state = activeState else { return }
                 Task { await state.duplicateSelected() }
             }
-            .keyboardShortcut("d", modifiers: .command)
             .disabled(!canActOnSelection)
 
             Button("转换为子清单") {
                 guard canActOnSelection, let state = activeState, state.activeSelectedIDs.count == 1 else { return }
                 Task { await state.convertSelectedToProject() }
             }
-            .keyboardShortcut("p", modifiers: [.command, .shift])
             .disabled(!canActOnSelection || activeState?.activeSelectedIDs.count != 1)
 
             Button("添加子待办…") {
                 guard canActOnSelection, let state = activeState else { return }
                 state.requestAddSubtaskToSelected()
             }
-            .keyboardShortcut("c", modifiers: [.command, .option])
             .disabled(!canActOnSelection)
 
             Button("移出为独立待办") {
@@ -253,14 +245,12 @@ private struct AppCommands: Commands {
                 guard canActOnSelection, let state = activeState else { return }
                 state.moveSelectedOrder(delta: -1)
             }
-            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
             .disabled(!canActOnSelection)
 
             Button("下移排序") {
                 guard canActOnSelection, let state = activeState else { return }
                 state.moveSelectedOrder(delta: 1)
             }
-            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             .disabled(!canActOnSelection)
 
             Menu("优先级") {
@@ -268,28 +258,24 @@ private struct AppCommands: Commands {
                     guard canActOnSelection, let state = activeState else { return }
                     Task { await state.setPriorityOnSelected(.high) }
                 }
-                .keyboardShortcut("1", modifiers: .control)
                 .disabled(!canActOnSelection)
 
                 Button("中") {
                     guard canActOnSelection, let state = activeState else { return }
                     Task { await state.setPriorityOnSelected(.medium) }
                 }
-                .keyboardShortcut("2", modifiers: .control)
                 .disabled(!canActOnSelection)
 
                 Button("低") {
                     guard canActOnSelection, let state = activeState else { return }
                     Task { await state.setPriorityOnSelected(.low) }
                 }
-                .keyboardShortcut("3", modifiers: .control)
                 .disabled(!canActOnSelection)
 
                 Button("无") {
                     guard canActOnSelection, let state = activeState else { return }
                     Task { await state.setPriorityOnSelected(.none) }
                 }
-                .keyboardShortcut("0", modifiers: .control)
                 .disabled(!canActOnSelection)
             }
 
@@ -299,26 +285,23 @@ private struct AppCommands: Commands {
                 guard canActOnSelection, let state = activeState else { return }
                 state.isTagsPopoverForSelectionPresented = true
             }
-            .keyboardShortcut("t", modifiers: [.command, .shift])
             .disabled(!canActOnSelection)
 
             Button("移动到列表…") {
                 guard canActOnSelection, let state = activeState else { return }
                 state.isMovePopoverForSelectionPresented = true
             }
-            .keyboardShortcut("m", modifiers: [.command, .shift])
             .disabled(!canActOnSelection)
 
             Button("显示所在列表") {
                 guard canRunGlobalShortcuts, let state = activeState else { return }
                 state.showSelectedInParentList()
             }
-            .keyboardShortcut("l", modifiers: .command)
             .disabled(!canRunGlobalShortcuts || activeState?.selectedReminderID == nil)
 
             Divider()
 
-            // No global key equivalent so Cmd+Delete stays native line-delete inside text editors.
+            // Only the window monitor handles deletion outside text editors.
             Button("删除待办事项") {
                 guard canActOnSelection, let state = activeState else { return }
                 Task { await state.deleteSelected() }
@@ -333,7 +316,6 @@ private struct AppCommands: Commands {
                 state.focusRecurrenceInWhenPopover = false
                 state.isWhenPopoverForSelectionPresented = true
             }
-            .keyboardShortcut("s", modifiers: .command)
             .disabled(!canActOnSelection)
 
             Button("截止日期…") {
@@ -342,7 +324,6 @@ private struct AppCommands: Commands {
                 state.focusDeadlineInWhenPopover = true
                 state.isWhenPopoverForSelectionPresented = true
             }
-            .keyboardShortcut("d", modifiers: [.command, .shift])
             .disabled(!canActOnSelection)
 
             Divider()
@@ -351,28 +332,24 @@ private struct AppCommands: Commands {
                 guard canActOnSelection, let state = activeState else { return }
                 Task { await state.scheduleSelectedToday() }
             }
-            .keyboardShortcut("t", modifiers: .command)
             .disabled(!canActOnSelection)
 
             Button("今晚") {
                 guard canActOnSelection, let state = activeState else { return }
                 Task { await state.scheduleSelectedEvening() }
             }
-            .keyboardShortcut("e", modifiers: .command)
             .disabled(!canActOnSelection)
 
             Button("随时") {
                 guard canActOnSelection, let state = activeState else { return }
                 Task { await state.scheduleSelectedAnytime() }
             }
-            .keyboardShortcut("r", modifiers: .command)
             .disabled(!canActOnSelection)
 
-            Button("回收站") {
+            Button("某天") {
                 guard canActOnSelection, let state = activeState else { return }
                 Task { await state.scheduleSelectedSomeday() }
             }
-            .keyboardShortcut("o", modifiers: .command)
             .disabled(!canActOnSelection)
 
             Divider()
@@ -383,7 +360,6 @@ private struct AppCommands: Commands {
                 state.focusRecurrenceInWhenPopover = true
                 state.isWhenPopoverForSelectionPresented = true
             }
-            .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(!canActOnSelection)
         }
 
@@ -392,56 +368,48 @@ private struct AppCommands: Commands {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.selectedDestination = .smart(.week)
             }
-            .keyboardShortcut("1", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)
 
             Button("今天") {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.selectedDestination = .smart(.today)
             }
-            .keyboardShortcut("2", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)
 
             Button("计划") {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.selectedDestination = .smart(.upcoming)
             }
-            .keyboardShortcut("3", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)
 
             Button("随时") {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.selectedDestination = .smart(.anytime)
             }
-            .keyboardShortcut("4", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)
 
             Button("回收站") {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.selectedDestination = .smart(.trash)
             }
-            .keyboardShortcut("5", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)
 
             Button("日志簿") {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.selectedDestination = .smart(.logbook)
             }
-            .keyboardShortcut("6", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)
 
             Button("日历") {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.selectedDestination = .smart(.calendar)
             }
-            .keyboardShortcut("7", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)
 
             Button("四象限") {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.selectedDestination = .smart(.matrix)
             }
-            .keyboardShortcut("8", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)
 
             Divider()
@@ -458,21 +426,18 @@ private struct AppCommands: Commands {
                 activeState?.isQuickNavigation = true
                 activeState?.isQuickFindPresented = true
             }
-            .keyboardShortcut("o", modifiers: [.command, .shift])
             .disabled(!canRunGlobalShortcuts)
 
             Button("返回上一视图") {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.goBack()
             }
-            .keyboardShortcut(.leftArrow, modifiers: .command)
             .disabled(!canRunGlobalShortcuts || !(activeState?.canGoBack ?? false))
 
             Button("前进") {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.goForward()
             }
-            .keyboardShortcut(.rightArrow, modifiers: .command)
             .disabled(!canRunGlobalShortcuts || !(activeState?.canGoForward ?? false))
         }
 
@@ -483,14 +448,12 @@ private struct AppCommands: Commands {
                     activeState?.isSidebarVisible.toggle()
                 }
             }
-            .keyboardShortcut("/", modifiers: .command)
             .disabled(!canRunGlobalShortcuts)
 
             Button((activeState?.showCompletedInUserList ?? false) ? "隐藏已完成项" : "显示已完成项") {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.showCompletedInUserList.toggle()
             }
-            .keyboardShortcut("e", modifiers: [.command, .shift])
             .disabled(!canRunGlobalShortcuts)
 
             Divider()
@@ -499,15 +462,13 @@ private struct AppCommands: Commands {
                 guard canRunGlobalShortcuts else { return }
                 activeState?.isTagsManagerPresented = true
             }
-            .keyboardShortcut("t", modifiers: [.command, .control])
             .disabled(!canRunGlobalShortcuts)
         }
 
         CommandGroup(replacing: .help) {
-            Button("快捷键一览…") {
+            Button("常用快捷键…") {
                 activeState?.isShortcutsHelpPresented = true
             }
-            .keyboardShortcut("/", modifiers: [.command, .shift])
 
             Divider()
 

@@ -1023,7 +1023,7 @@ struct TaskRowView: View {
                         actionLabel(icon: "list.bullet.indent", title: "子待办")
                     }
                     .buttonStyle(.plain)
-                    .help("添加子待办事项 (⌥⌘C)")
+                    .help("添加子任务")
                 }
 
                 // URL button
@@ -1108,7 +1108,7 @@ struct TaskRowView: View {
                             .frame(width: 24, height: 22)
                     }
                     .buttonStyle(.plain)
-                    .help("转换为项目 (⇧⌘P)")
+                    .help("转换为子清单")
                     .accessibilityLabel("转换为项目")
                 }
 

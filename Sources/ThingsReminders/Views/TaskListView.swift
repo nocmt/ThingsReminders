@@ -294,7 +294,7 @@ struct TaskListView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("切换清单栏 (⌘/)")
+                .help("切换清单栏")
                 .accessibilityLabel("切换清单栏")
             }
 
@@ -379,7 +379,7 @@ struct TaskListView: View {
             }
         }
         .buttonStyle(.plain)
-        .help("刷新 Apple 提醒事项 (⌥⌘R)")
+        .help("刷新 Apple 提醒事项")
     }
 
     private func listMenu<Actions: View>(@ViewBuilder actions: () -> Actions) -> some View {
