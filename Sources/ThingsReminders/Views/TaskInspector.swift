@@ -51,14 +51,8 @@ private struct TaskDetail: View {
     @State private var hoveredMarkdownAction = ""
     @State private var attachments: [TaskAttachment] = []
     @State private var hoveredAttachmentID: UUID?
+    @State private var previewAttachment: TaskAttachment?
     private let attachmentStore = TaskAttachmentStore.shared
-
-    private static let screenshotNameFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return formatter
-    }()
 
     private var writable: Bool { state.list(for: item.listID)?.allowsContentModifications == true }
     private var flagColor: Color {
@@ -88,10 +82,26 @@ private struct TaskDetail: View {
         .onChange(of: menu) { _, value in state.isRowPopoverPresented = value != nil || showingContentActions }
         .onChange(of: showingContentActions) { _, value in state.isRowPopoverPresented = value || menu != nil }
         .onAppear { loadAttachments() }
+        .onReceive(NotificationCenter.default.publisher(for: .taskAttachmentsDidChange)) { notification in
+            guard notification.object as? String == item.stableLinkID else { return }
+            loadAttachments()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in flush() }
         .onDisappear {
             if menu != nil || showingContentActions { state.isRowPopoverPresented = false }
             flush()
+        }
+        .sheet(item: $previewAttachment) { attachment in
+            if let url = attachmentStore.resolveURL(for: attachment) {
+                AttachmentPreviewSheet(attachment: attachment, url: url)
+            } else {
+                ContentUnavailableView(
+                    "无法预览图片",
+                    systemImage: "photo.badge.exclamationmark",
+                    description: Text("附件文件已移动或不存在")
+                )
+                .frame(width: 460, height: 300)
+            }
         }
     }
 
@@ -313,12 +323,18 @@ private struct TaskDetail: View {
                         Button {
                             addClipboardScreenshot()
                         } label: {
-                            Label("粘贴截图", systemImage: "photo.on.rectangle")
+                            HStack(spacing: 4) {
+                                Image(systemName: "photo.on.rectangle")
+                                Text("粘贴截图")
+                                Text("⌘V")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(.tertiary)
+                            }
                         }
                         .buttonStyle(.plain)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
-                        .help("粘贴剪贴板中的截图")
+                        .help("粘贴剪贴板中的截图（⌘V）")
 
                         Button {
                             chooseAttachmentFiles()
@@ -334,7 +350,7 @@ private struct TaskDetail: View {
                 .foregroundStyle(.secondary)
 
                 if attachments.isEmpty {
-                    Text("粘贴截图，或选择文件建立快捷引用")
+                    Text("粘贴截图（⌘V），或选择文件建立快捷引用")
                         .font(.system(size: 12.5))
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 2)
@@ -343,6 +359,14 @@ private struct TaskDetail: View {
                     ForEach(attachments) { attachment in
                         attachmentRow(attachment)
                     }
+                }
+            }
+            .contentShape(Rectangle())
+            .contextMenu {
+                if writable {
+                    Button("粘贴截图") { addClipboardScreenshot() }
+                        .disabled(!TaskAttachmentClipboard.containsScreenshot)
+                    Button("添加文件引用…") { chooseAttachmentFiles() }
                 }
             }
             .padding(10)
@@ -358,7 +382,11 @@ private struct TaskDetail: View {
         let url = attachmentStore.resolveURL(for: attachment)
         let missing = url == nil
         return Button {
-            openAttachment(attachment)
+            if attachment.kind == .image, url != nil {
+                previewAttachment = attachment
+            } else {
+                openAttachment(attachment)
+            }
         } label: {
             HStack(spacing: 9) {
                 attachmentThumbnail(attachment, url: url)
@@ -395,6 +423,9 @@ private struct TaskDetail: View {
             else if hoveredAttachmentID == attachment.id { hoveredAttachmentID = nil }
         }
         .contextMenu {
+            if attachment.kind == .image {
+                Button("查看大图") { previewAttachment = attachment }.disabled(missing)
+            }
             Button("打开") { openAttachment(attachment) }.disabled(missing)
             Button("在 Finder 中显示") {
                 guard let url = attachmentStore.resolveURL(for: attachment) else { return }
@@ -402,6 +433,8 @@ private struct TaskDetail: View {
             }.disabled(missing)
             if writable {
                 Divider()
+                Button("粘贴截图") { addClipboardScreenshot() }
+                    .disabled(!TaskAttachmentClipboard.containsScreenshot)
                 Button("移除附件", role: .destructive) { removeAttachment(attachment) }
             }
         }
@@ -438,22 +471,11 @@ private struct TaskDetail: View {
 
     private func addClipboardScreenshot() {
         guard writable else { return }
-        guard let image = NSPasteboard.general.readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage,
-              let tiff = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiff),
-              let data = bitmap.representation(using: .png, properties: [:]) else {
-            state.errorMessage = "剪贴板中没有可粘贴的截图。"
-            return
-        }
-        let name = "截图 \(Self.screenshotNameFormatter.string(from: Date())).png"
         do {
-            let attachment = try attachmentStore.addCopiedData(
-                taskID: item.stableLinkID,
-                name: name,
-                data: data,
-                fileExtension: "png"
-            )
-            attachments.insert(attachment, at: 0)
+            let attachment = try TaskAttachmentClipboard.pasteScreenshot(to: item.stableLinkID)
+            if !attachments.contains(where: { $0.id == attachment.id }) {
+                attachments.insert(attachment, at: 0)
+            }
             state.errorMessage = nil
         } catch {
             state.errorMessage = error.localizedDescription

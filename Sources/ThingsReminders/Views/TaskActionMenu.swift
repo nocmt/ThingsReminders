@@ -179,6 +179,17 @@ struct TaskActionMenu: View {
             }
             submenu("移动到", "folder", .move)
             submenu("标签", "tag", .tags)
+            if ids.count == 1, TaskAttachmentClipboard.containsScreenshot {
+                action("粘贴截图", "photo.on.rectangle", value: "⌘V") {
+                    do {
+                        try TaskAttachmentClipboard.pasteScreenshot(to: item.stableLinkID)
+                        state.errorMessage = nil
+                    } catch {
+                        state.errorMessage = error.localizedDescription
+                    }
+                    close()
+                }
+            }
             submenu("开始专注", "timer", .focus)
             Divider().padding(.vertical, 3)
             action("创建副本", "square.on.square") { close(); Task { await state.duplicateSelected() } }

@@ -77,6 +77,32 @@ fileprivate final class NotesNSTextView: NSTextView {
         // Always paste plain text so pasted URLs/Markdown keep consistent styling.
         pasteAsPlainText(sender)
     }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        guard onPasteImage != nil,
+              NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil) else {
+            return menu
+        }
+        let item = NSMenuItem(
+            title: "粘贴截图",
+            action: #selector(paste(_:)),
+            keyEquivalent: "v"
+        )
+        item.keyEquivalentModifierMask = [.command]
+        item.image = NSImage(systemSymbolName: "photo.on.rectangle", accessibilityDescription: nil)
+        item.target = self
+        if let index = menu.items.firstIndex(where: { $0.action == #selector(NSTextView.paste(_:)) }) {
+            menu.removeItem(at: index)
+            menu.insertItem(item, at: index)
+        } else {
+            menu.insertItem(item, at: 0)
+            if menu.items.count > 1 {
+                menu.insertItem(.separator(), at: 1)
+            }
+        }
+        return menu
+    }
 }
 
 struct LinkAwareNotesEditor: NSViewRepresentable {

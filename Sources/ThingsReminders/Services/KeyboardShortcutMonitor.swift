@@ -218,8 +218,21 @@ final class KeyboardShortcutMonitor {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         case "v":
-            guard !event.isARepeat, state.selectedDestination != .smart(.trash),
-                  let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return event }
+            guard !event.isARepeat, state.selectedDestination != .smart(.trash) else { return event }
+            if state.activeSelectedIDs.count == 1,
+               let selectedID = state.selectedReminderID,
+               let item = state.reminder(for: selectedID),
+               state.list(for: item.listID)?.allowsContentModifications == true,
+               TaskAttachmentClipboard.containsScreenshot {
+                do {
+                    try TaskAttachmentClipboard.pasteScreenshot(to: item.stableLinkID)
+                    state.errorMessage = nil
+                } catch {
+                    state.errorMessage = error.localizedDescription
+                }
+                return nil
+            }
+            guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return event }
             Task { await state.createTasksFromClipboardText(text) }
         default:
             return event
