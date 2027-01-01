@@ -236,8 +236,7 @@ struct FocusPageView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 150, height: 42)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(ThingsTheme.accentBlue)
+            .buttonStyle(FocusOutlineButtonStyle())
             .disabled(availableTasks.isEmpty)
         } else {
             if state.focusIsRunning {
@@ -495,16 +494,25 @@ private struct FocusDurationEditor: View {
 }
 
 private struct FocusOutlineButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(ThingsTheme.accentBlue.opacity(configuration.isPressed ? 0.72 : 1))
+            .foregroundStyle(
+                ThingsTheme.accentBlue.opacity(
+                    isEnabled ? (configuration.isPressed ? 0.72 : 1) : 0.42
+                )
+            )
             .background(
                 ThingsTheme.accentBlue.opacity(configuration.isPressed ? 0.08 : 0),
                 in: Capsule()
             )
             .overlay {
                 Capsule()
-                    .strokeBorder(ThingsTheme.accentBlue.opacity(0.82), lineWidth: 1)
+                    .strokeBorder(
+                        ThingsTheme.accentBlue.opacity(isEnabled ? 0.82 : 0.32),
+                        lineWidth: 1
+                    )
             }
     }
 }
