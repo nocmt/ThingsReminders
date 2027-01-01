@@ -287,16 +287,12 @@ struct CalendarPageView: View {
                                 ScrollView {
                                     VStack(alignment: .leading, spacing: 2) {
                                         if !selectedEvents.isEmpty {
-                                            VStack(spacing: 4) {
-                                                ForEach(selectedEvents) { event in
-                                                    CalendarEventRowView(
-                                                        event: event,
-                                                        day: state.calendarSelectedDate,
-                                                        layout: .stacked
-                                                    )
-                                                }
-                                            }
-                                            .padding(.horizontal, 8)
+                                            CalendarPromptSection(
+                                                events: selectedEvents,
+                                                day: state.calendarSelectedDate,
+                                                compact: true
+                                            )
+                                            .padding(.horizontal, 6)
                                             .padding(.top, 8)
                                             .padding(.bottom, selectedItems.isEmpty ? 6 : 8)
 

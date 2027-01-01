@@ -606,14 +606,10 @@ struct TaskListView: View {
                 emptyState(icon: SmartList.today.systemImage, message: SmartList.today.emptyMessage, color: Color(hex: SmartList.today.accentColorHex))
             } else {
                 if !todayEvents.isEmpty {
-                    VStack(spacing: 4) {
-                        ForEach(todayEvents) { event in
-                            CalendarEventRowView(event: event, day: context.dateContext.now, compact: true)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.top, 2)
-                    .padding(.bottom, (daytime.isEmpty && evening.isEmpty) ? 2 : 10)
+                    CalendarPromptSection(events: todayEvents, day: context.dateContext.now)
+                        .padding(.horizontal, 6)
+                        .padding(.top, 2)
+                        .padding(.bottom, (daytime.isEmpty && evening.isEmpty) ? 2 : 12)
                 }
                 ForEach(state.displayEntries(for: daytime, includeCompletedChildren: false)) { entry in
                     taskEntryRow(entry, showListName: true, context: context)
@@ -1254,13 +1250,9 @@ struct TaskListView: View {
                 if let sectionDate = section.date,
                    let dayEvents = groupedEvents[cal.startOfDay(for: sectionDate)],
                    !dayEvents.isEmpty {
-                    VStack(spacing: 3) {
-                        ForEach(dayEvents) { event in
-                            CalendarEventRowView(event: event, day: sectionDate, compact: true)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
+                    CalendarPromptSection(events: dayEvents, day: sectionDate, compact: true)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 6)
                 }
 
                 ForEach(state.displayEntries(for: section.items, includeCompletedChildren: false, allowNesting: state.selectedDestination != .smart(.week))) { entry in
