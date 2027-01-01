@@ -135,7 +135,7 @@ struct FocusPageView: View {
 
     private func timerDial(elapsed: TimeInterval) -> some View {
         let target = max(1, state.focusMode.defaultDuration)
-        let progress = state.focusMode == .pomodoro ? min(1, max(0, elapsed / target)) : min(1, max(0, elapsed / 3600))
+        let progress = min(1, max(0, elapsed / target))
         let displaySeconds: TimeInterval = state.focusMode == .pomodoro
             ? max(0, state.focusMode.defaultDuration - elapsed)
             : elapsed
@@ -157,13 +157,17 @@ struct FocusPageView: View {
                 ZStack {
                     ForEach(0..<60, id: \.self) { tick in
                         Capsule()
-                            .fill(Double(tick) / 60.0 <= progress ? ThingsTheme.accentBlue : Color.secondary.opacity(0.18))
+                            .fill(FocusStopwatchDial.isTickActive(tick, elapsed: elapsed)
+                                  ? ThingsTheme.accentBlue
+                                  : Color.secondary.opacity(0.18))
                             .frame(width: 2, height: tick.isMultiple(of: 5) ? 12 : 8)
                             .offset(y: -138)
                             .rotationEffect(.degrees(Double(tick) * 6))
                     }
                 }
                 .frame(width: 300, height: 300)
+                .animation(.easeOut(duration: 0.16),
+                           value: FocusStopwatchDial.headTick(for: elapsed))
             }
             Text(Self.formatDuration(displaySeconds))
                 .font(.system(size: 50, weight: .semibold).monospacedDigit())
@@ -187,27 +191,36 @@ struct FocusPageView: View {
             .tint(ThingsTheme.accentBlue)
             .disabled(availableTasks.isEmpty)
         } else {
-            VStack(spacing: 10) {
+            if state.focusIsRunning {
                 Button {
-                    if state.focusIsRunning {
-                        state.pauseFocus()
-                    } else {
-                        state.resumeFocus()
-                    }
+                    state.pauseFocus()
                 } label: {
-                    Text(state.focusIsRunning ? "暂停" : "继续")
+                    Text("暂停")
                         .font(.system(size: 15, weight: .semibold))
                         .frame(width: 150, height: 42)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(ThingsTheme.accentBlue)
+                .buttonStyle(FocusOutlineButtonStyle())
+            } else {
+                VStack(spacing: 10) {
+                    Button {
+                        state.resumeFocus()
+                    } label: {
+                        Text("继续")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(width: 150, height: 42)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(ThingsTheme.accentBlue)
 
-                Button("结束并保存") {
-                    state.finishFocus()
+                    Button {
+                        state.finishFocus()
+                    } label: {
+                        Text("结束")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(width: 150, height: 42)
+                    }
+                    .buttonStyle(FocusOutlineButtonStyle())
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(.secondary)
             }
         }
     }
@@ -329,5 +342,20 @@ struct FocusPageView: View {
             return remaining == 0 ? "\(hours) h" : "\(hours) h \(remaining) m"
         }
         return "\(minutes) m"
+    }
+}
+
+private struct FocusOutlineButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(ThingsTheme.accentBlue.opacity(configuration.isPressed ? 0.72 : 1))
+            .background(
+                ThingsTheme.accentBlue.opacity(configuration.isPressed ? 0.08 : 0),
+                in: Capsule()
+            )
+            .overlay {
+                Capsule()
+                    .strokeBorder(ThingsTheme.accentBlue.opacity(0.82), lineWidth: 1)
+            }
     }
 }

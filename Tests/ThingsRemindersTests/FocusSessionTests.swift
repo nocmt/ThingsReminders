@@ -16,6 +16,24 @@ struct FocusSessionStoreTests {
     }
 }
 
+struct FocusStopwatchDialTests {
+    @Test func movesTwentyTickTrailOncePerSecond() {
+        #expect(!FocusStopwatchDial.isTickActive(0, elapsed: 0))
+        #expect((15...34).allSatisfy { FocusStopwatchDial.isTickActive($0, elapsed: 34) })
+        #expect((35..<60).allSatisfy { !FocusStopwatchDial.isTickActive($0, elapsed: 34) })
+
+        #expect((26...45).allSatisfy { FocusStopwatchDial.isTickActive($0, elapsed: 45) })
+        #expect((0..<26).allSatisfy { !FocusStopwatchDial.isTickActive($0, elapsed: 45) })
+    }
+
+    @Test func wrapsAtSixtySeconds() {
+        #expect(FocusStopwatchDial.headTick(for: 60) == 0)
+        #expect((41..<60).allSatisfy { FocusStopwatchDial.isTickActive($0, elapsed: 60) })
+        #expect(FocusStopwatchDial.isTickActive(0, elapsed: 60))
+        #expect(!FocusStopwatchDial.isTickActive(1, elapsed: 60))
+    }
+}
+
 @MainActor
 struct FocusAppStateTests {
     @Test func pausesResumesAndRecordsElapsedTime() async throws {

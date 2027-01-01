@@ -21,6 +21,23 @@ public enum FocusTimerMode: String, CaseIterable, Codable, Hashable, Sendable, I
     }
 }
 
+public enum FocusStopwatchDial {
+    public static let tickCount = 60
+    public static let trailLength = 20
+
+    public static func headTick(for elapsed: TimeInterval) -> Int {
+        let seconds = max(0, Int(elapsed.rounded(.down)))
+        return seconds % tickCount
+    }
+
+    public static func isTickActive(_ tick: Int, elapsed: TimeInterval) -> Bool {
+        guard elapsed >= 1 else { return false }
+        let normalizedTick = (tick % tickCount + tickCount) % tickCount
+        let distanceBehindHead = (headTick(for: elapsed) - normalizedTick + tickCount) % tickCount
+        return distanceBehindHead < trailLength
+    }
+}
+
 public struct FocusSession: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
     public let taskID: String?
