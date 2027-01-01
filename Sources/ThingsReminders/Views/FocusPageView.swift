@@ -71,15 +71,10 @@ struct FocusPageView: View {
                 Text("番茄专注")
                     .font(.system(size: 23, weight: .bold))
                 Spacer()
-                Picker("计时模式", selection: modeBinding) {
-                    ForEach(FocusTimerMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 210)
-                .disabled(state.focusTaskID != nil)
+                FocusModeSwitcher(
+                    selection: modeBinding,
+                    isEnabled: state.focusTaskID == nil && !state.focusIsRunning
+                )
             }
             .padding(.horizontal, 28)
             .frame(height: 68)
@@ -396,6 +391,53 @@ struct FocusPageView: View {
             return remaining == 0 ? "\(hours) h" : "\(hours) h \(remaining) m"
         }
         return "\(minutes) m"
+    }
+}
+
+private struct FocusModeSwitcher: View {
+    @Binding var selection: FocusTimerMode
+    let isEnabled: Bool
+    @Namespace private var selectionNamespace
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(FocusTimerMode.allCases) { mode in
+                Button {
+                    guard isEnabled else { return }
+                    withAnimation(ThingsMotion.selection) {
+                        selection = mode
+                    }
+                } label: {
+                    Text(mode.title)
+                        .font(.system(size: 13.5, weight: selection == mode ? .semibold : .medium))
+                        .foregroundStyle(selection == mode ? Color.primary : Color.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            if selection == mode {
+                                Capsule()
+                                    .fill(ThingsTheme.cardBackground)
+                                    .shadow(color: Color.black.opacity(0.10), radius: 2, y: 1)
+                                    .matchedGeometryEffect(id: "focus-mode-selection", in: selectionNamespace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(!isEnabled)
+                .accessibilityAddTraits(selection == mode ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .frame(width: 220, height: 38)
+        .background(Color.secondary.opacity(0.10), in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(Color.secondary.opacity(0.08), lineWidth: 1)
+        }
+        .opacity(isEnabled ? 1 : 0.58)
+        .animation(ThingsMotion.selection, value: selection)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("计时模式")
     }
 }
 
