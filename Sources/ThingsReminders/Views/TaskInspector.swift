@@ -422,6 +422,7 @@ private struct TaskDetail: View {
             if inside { hoveredAttachmentID = attachment.id }
             else if hoveredAttachmentID == attachment.id { hoveredAttachmentID = nil }
         }
+        .animation(ThingsMotion.hover, value: hoveredAttachmentID == attachment.id)
         .contextMenu {
             if attachment.kind == .image {
                 Button("查看大图") { previewAttachment = attachment }.disabled(missing)

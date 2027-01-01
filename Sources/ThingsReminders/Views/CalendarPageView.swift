@@ -621,6 +621,8 @@ struct CalendarPageView: View {
                     lineWidth: isDropTarget ? 2 : (isSelected ? 1.4 : 0.8)
                 )
         )
+        .animation(ThingsMotion.hover, value: isDropTarget)
+        .animation(ThingsMotion.selection, value: isSelected)
         .contentShape(Rectangle())
         .onTapGesture {
             let tapTime = ProcessInfo.processInfo.systemUptime

@@ -59,6 +59,8 @@ struct CalendarPromptSection: View {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(Color.secondary.opacity(0.12), lineWidth: 1)
         }
+        .animation(ThingsMotion.section, value: events)
+        .transition(.opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("日历提示，\(events.count) 项")
     }
@@ -226,6 +228,7 @@ private struct CalendarEventPromptRow: View {
                     .foregroundStyle(.quaternary)
                     .opacity(isHovered ? 1 : 0)
                     .offset(x: isHovered ? 0 : -3)
+                    .scaleEffect(isHovered ? 1 : 0.92)
             }
             .padding(.horizontal, compact ? 6 : 8)
             .padding(.vertical, compact ? 5 : 6)
@@ -235,6 +238,7 @@ private struct CalendarEventPromptRow: View {
                 in: RoundedRectangle(cornerRadius: 7, style: .continuous)
             )
             .contentShape(Rectangle())
+            .animation(ThingsMotion.hover, value: isHovered)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

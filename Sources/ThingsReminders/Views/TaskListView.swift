@@ -171,6 +171,7 @@ struct TaskListView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .frame(minHeight: 360, alignment: .top)
                         .appScrollBarStyle(.slimOverlay)
+                        .animation(ThingsMotion.section, value: state.calendarEvents)
                     }
                     .taskMenus(state: state)
                 } else if state.selectedDestination == .smart(.abandoned) {

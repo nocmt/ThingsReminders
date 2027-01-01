@@ -74,6 +74,7 @@ struct InlineTaskEntry: View {
     @State private var submitting = false
     @State private var focusRequest: UUID?
     @State private var chosenLocation: TaskLocation?
+    @State private var isHoveringAdd = false
 
     private var location: TaskLocation {
         chosenLocation ?? TaskLocation(destination: state.selectedDestination)
@@ -142,8 +143,18 @@ struct InlineTaskEntry: View {
                 } label: {
                     Image(systemName: "plus").font(.system(size: 16))
                         .foregroundStyle(text.isEmpty ? Color.secondary : ThingsTheme.accentBlue)
-                        .frame(width: 29, height: 34).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("添加任务")
+                        .frame(width: 29, height: 34)
+                        .background(
+                            isHoveringAdd ? ThingsTheme.accentBlue.opacity(text.isEmpty ? 0.06 : 0.10) : Color.clear,
+                            in: Circle()
+                        )
+                        .scaleEffect(isHoveringAdd ? 1.06 : 1)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("添加任务")
+                .onHover { isHoveringAdd = $0 }
+                .animation(ThingsMotion.hover, value: isHoveringAdd)
                 IMEAwareTextField(text: $text, placeholder: entryPlaceholder,
                                   font: .systemFont(ofSize: 14.5), autoFocus: focusRequest != nil,
                                   onSubmit: submit, onCancel: {

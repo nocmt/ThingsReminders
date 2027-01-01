@@ -317,6 +317,8 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain).help("#" + tag)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .animation(ThingsMotion.hover, value: hoveredTag == tag)
+        .animation(ThingsMotion.selection, value: selected)
         .onHover { inside in
             if inside { hoveredTag = tag }
             else if hoveredTag == tag { hoveredTag = nil }
@@ -376,6 +378,8 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .animation(ThingsMotion.hover, value: hoveredDestination == smart)
+        .animation(ThingsMotion.selection, value: isSelected)
         .onHover { inside in
             if inside { hoveredDestination = smart }
             else if hoveredDestination == smart { hoveredDestination = nil }

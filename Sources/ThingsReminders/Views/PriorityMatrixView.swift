@@ -198,6 +198,8 @@ struct PriorityMatrixView<Editor: View>: View {
         .padding(.horizontal, 8)
         .background(selected ? ThingsTheme.selectedRowBackground : (hoveredID == item.id ? ThingsTheme.hoverRowBackground : .clear),
                     in: RoundedRectangle(cornerRadius: 7))
+        .animation(ThingsMotion.hover, value: hoveredID == item.id)
+        .animation(ThingsMotion.selection, value: selected)
         .contentShape(Rectangle())
         .onHover { over in
             if over { hoveredID = item.id } else if hoveredID == item.id { hoveredID = nil }

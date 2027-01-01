@@ -454,6 +454,8 @@ struct TaskRowView: View {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(isSelected ? Color.secondary.opacity(0.10) : (isHovered ? ThingsTheme.hoverRowBackground : Color.clear))
         )
+        .animation(ThingsMotion.hover, value: isHovered)
+        .animation(ThingsMotion.selection, value: isSelected)
         .contentShape(Rectangle())
         .onHover { hovering in
             isHovered = hovering

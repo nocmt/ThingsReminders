@@ -53,8 +53,8 @@ struct ThingsCheckbox: View {
             .frame(width: size, height: size)
             .contentShape(Rectangle().inset(by: -4))
             .scaleEffect(isCompleted ? 1.0 : (isHovered ? 1.05 : 1.0))
-            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: isCompleted)
-            .animation(.easeOut(duration: 0.14), value: isHovered)
+            .animation(ThingsMotion.emphasis, value: isCompleted)
+            .animation(ThingsMotion.hover, value: isHovered)
         }
         .buttonStyle(.plain)
         .onHover { hovering in
