@@ -169,8 +169,8 @@ struct FocusPageView: View {
                     }
                 }
                 .frame(width: 300, height: 300)
-                .animation(.easeOut(duration: 0.16),
-                           value: FocusStopwatchDial.headTick(for: elapsed))
+                .animation(.easeOut(duration: 0.24),
+                           value: FocusStopwatchDial.filledTickCount(for: elapsed))
             }
             timerText(displaySeconds)
         }
