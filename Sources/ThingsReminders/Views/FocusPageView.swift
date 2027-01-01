@@ -268,8 +268,7 @@ struct FocusPageView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .frame(width: 150, height: 42)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(ThingsTheme.overdueRed)
+                    .buttonStyle(FocusTextButtonStyle())
                 }
             }
         }
@@ -507,5 +506,16 @@ private struct FocusOutlineButtonStyle: ButtonStyle {
                 Capsule()
                     .strokeBorder(ThingsTheme.accentBlue.opacity(0.82), lineWidth: 1)
             }
+    }
+}
+
+private struct FocusTextButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(
+                Color(red: 1, green: 0, blue: 0)
+                    .opacity(configuration.isPressed ? 0.68 : 1)
+            )
+            .contentShape(Rectangle())
     }
 }
