@@ -197,10 +197,14 @@ struct SidebarView: View {
         .onChange(of: state.selectedDestination) { _, destination in
             switch destination {
             case .area(let name):
-                state.expandOnlyArea(name)
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    state.expandOnlyArea(name)
+                }
             case .project(let id):
                 if let areaName = state.projectList(for: id)?.areaName {
-                    state.expandOnlyArea(areaName)
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        state.expandOnlyArea(areaName)
+                    }
                 }
             case .smart:
                 break
@@ -531,9 +535,10 @@ struct SidebarView: View {
                         state.toggleAreaCollapsed(area.name)
                     }
                 } label: {
-                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(isCollapsed ? 0 : 90))
                         .frame(width: 18, height: 22)
                         .contentShape(Rectangle())
                 }
@@ -559,8 +564,10 @@ struct SidebarView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            state.selectedDestination = .area(area.name)
-            state.expandOnlyArea(area.name)
+            withAnimation(.easeInOut(duration: 0.22)) {
+                state.selectedDestination = .area(area.name)
+                state.expandOnlyArea(area.name)
+            }
         }
         .onDrag {
             state.bridge.activeDragKind = .project
@@ -677,9 +684,11 @@ struct SidebarView: View {
                     activeAreas: activeAreas,
                     selectedDestination: selectedDestination
                 )
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if projects.count > 1 {
                 projectBottomDropZone(area: area)
+                    .transition(.opacity)
             }
         }
     }
