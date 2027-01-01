@@ -32,6 +32,10 @@ public final class SharedAppBridge {
         get { min(180, max(1, preferences.focusPomodoroMinutes ?? 25)) }
         set { preferences.focusPomodoroMinutes = min(180, max(1, newValue)) }
     }
+    public var hasShownShortFocusWarning: Bool {
+        get { preferences.hasShownShortFocusWarning ?? false }
+        set { preferences.hasShownShortFocusWarning = newValue }
+    }
     public var manualProjectOrderByArea: [String: [String]] = [:]
     public var manualTaskOrderByBucket: [String: [String]] = [:]
     public var cachedLists: [ReminderList] = []

@@ -16,6 +16,7 @@ struct WorkspacePreferencesTests {
         bridge.showCompletedInUserList = true
         bridge.sidebarWidth = 277
         bridge.focusPomodoroMinutes = 45
+        bridge.hasShownShortFocusWarning = true
         bridge.cachedReminders = [ReminderItem(id: "private-id", listID: "list", title: "Private task")]
         bridge.manualTaskOrderByBucket["list"] = ["private-id"]
         bridge.setGlobalQuickEntryHotkey(.commandShiftSpace)
@@ -28,6 +29,7 @@ struct WorkspacePreferencesTests {
         #expect(other.showCompletedInUserList && other.isArchivedSectionExpanded)
         #expect(other.sidebarWidth == 277)
         #expect(other.focusPomodoroMinutes == 45)
+        #expect(other.hasShownShortFocusWarning)
         #expect(other.globalQuickEntryHotkey == .commandShiftSpace)
         other.sidebarWidth = 680
         #expect(other.sidebarWidth == 320)

@@ -312,6 +312,7 @@ public final class AppState {
     public var focusAccumulated: TimeInterval = 0
     public var focusIsRunning = false
     public var focusSessions: [FocusSession] = []
+    public var showsShortFocusWarning = false
     public var checklistAddTrigger: UUID?
     public var subtaskAddTrigger: UUID?
     public var commitExpandedTrigger: UUID?
@@ -2460,8 +2461,10 @@ public final class AppState {
 
     // MARK: - Focus Timer
 
+    public static let minimumRecordedFocusDuration: TimeInterval = 5 * 60
+
     public func startFocus(taskID: String, mode: FocusTimerMode, now: Date = Date()) {
-        if focusTaskID != nil || focusIsRunning {
+        if focusSessionStartedAt != nil || focusIsRunning {
             finishFocus(now: now)
         }
         focusTaskID = taskID
@@ -2549,7 +2552,20 @@ public final class AppState {
     }
 
     public func finishFocus(now: Date = Date(), completed: Bool? = nil) {
+        guard focusSessionStartedAt != nil || focusIsRunning || focusAccumulated > 0 else {
+            resetFocusState()
+            return
+        }
         let elapsed = focusElapsed(at: now)
+        guard elapsed >= Self.minimumRecordedFocusDuration else {
+            let shouldWarn = !bridge.hasShownShortFocusWarning
+            resetFocusState()
+            if shouldWarn {
+                bridge.hasShownShortFocusWarning = true
+                showsShortFocusWarning = true
+            }
+            return
+        }
         if elapsed >= 1, let taskID = focusTaskID {
             let wasCompleted = completed ?? (focusMode == .pomodoro && elapsed >= focusTargetDuration)
             let session = FocusSession(
@@ -2569,6 +2585,10 @@ public final class AppState {
                 errorMessage = error.localizedDescription
             }
         }
+        resetFocusState()
+    }
+
+    private func resetFocusState() {
         focusTaskID = nil
         focusTaskTitle = ""
         focusSessionStartedAt = nil
@@ -2578,12 +2598,11 @@ public final class AppState {
     }
 
     public func cancelFocus() {
-        focusTaskID = nil
-        focusTaskTitle = ""
-        focusSessionStartedAt = nil
-        focusStartedAt = nil
-        focusAccumulated = 0
-        focusIsRunning = false
+        resetFocusState()
+    }
+
+    public func dismissShortFocusWarning() {
+        showsShortFocusWarning = false
     }
 
     public func focusElapsed(at now: Date = Date()) -> TimeInterval {

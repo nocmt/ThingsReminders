@@ -56,11 +56,52 @@ struct FocusAppStateTests {
         state.pauseFocus(now: start.addingTimeInterval(60))
         #expect(!state.focusIsRunning)
         state.resumeFocus(now: start.addingTimeInterval(120))
-        state.finishFocus(now: start.addingTimeInterval(180))
+        state.finishFocus(now: start.addingTimeInterval(360))
         #expect(state.focusSessions.count == 1)
-        #expect(state.focusSessions.first?.duration == 120)
+        #expect(state.focusSessions.first?.duration == 300)
         #expect(state.focusTaskID == nil)
         #expect(try FocusSessionStore(baseDirectory: root).load().count == 1)
+    }
+
+    @Test func discardsShortSessionAndWarnsOnlyOnce() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = MockRemindersStore()
+        store.lists = [ReminderList(id: "work", title: "工作")]
+        store.reminders = [ReminderItem(id: "task", listID: "work", title: "写周报")]
+        let state = AppState(store: store, focusStore: FocusSessionStore(baseDirectory: root))
+        await state.bootstrap()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+        state.startFocus(taskID: "task", mode: .stopwatch, now: start)
+        state.finishFocus(now: start.addingTimeInterval(299))
+        #expect(state.focusSessions.isEmpty)
+        #expect(state.showsShortFocusWarning)
+        #expect(state.bridge.hasShownShortFocusWarning)
+        state.dismissShortFocusWarning()
+
+        state.startFocus(taskID: "task", mode: .pomodoro, now: start)
+        state.finishFocus(now: start.addingTimeInterval(299))
+        #expect(state.focusSessions.isEmpty)
+        #expect(!state.showsShortFocusWarning)
+    }
+
+    @Test func preselectedTaskDoesNotTriggerShortSessionWarning() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = MockRemindersStore()
+        store.lists = [ReminderList(id: "work", title: "工作")]
+        store.reminders = [ReminderItem(id: "task", listID: "work", title: "写周报")]
+        let state = AppState(store: store, focusStore: FocusSessionStore(baseDirectory: root))
+        await state.bootstrap()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+        state.setFocusTask(id: "task")
+        state.startFocus(taskID: "task", mode: .stopwatch, now: start)
+
+        #expect(state.focusIsRunning)
+        #expect(!state.showsShortFocusWarning)
+        #expect(!state.bridge.hasShownShortFocusWarning)
     }
 
     @Test func pomodoroCompletesAtTarget() async throws {

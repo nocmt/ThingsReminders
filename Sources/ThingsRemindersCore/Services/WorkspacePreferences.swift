@@ -10,6 +10,7 @@ struct WorkspacePreferences: Codable, Equatable, Sendable {
     var showCompletedInUserList = false
     var sidebarWidth: Double = 239
     var focusPomodoroMinutes: Int?
+    var hasShownShortFocusWarning: Bool?
 
     /// Keep unrelated changes that arrived from another window, process or iCloud.
     mutating func mergeChanges(from previous: Self, to next: Self) {
@@ -27,6 +28,9 @@ struct WorkspacePreferences: Codable, Equatable, Sendable {
         if previous.sidebarWidth != next.sidebarWidth { sidebarWidth = next.sidebarWidth }
         if previous.focusPomodoroMinutes != next.focusPomodoroMinutes {
             focusPomodoroMinutes = next.focusPomodoroMinutes
+        }
+        if previous.hasShownShortFocusWarning != next.hasShownShortFocusWarning {
+            hasShownShortFocusWarning = next.hasShownShortFocusWarning
         }
     }
 }

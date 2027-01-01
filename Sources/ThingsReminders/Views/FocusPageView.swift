@@ -50,6 +50,19 @@ struct FocusPageView: View {
                 }
             }
         }
+        .alert(
+            "本次专注不会记录",
+            isPresented: Binding(
+                get: { state.showsShortFocusWarning },
+                set: { if !$0 { state.dismissShortFocusWarning() } }
+            )
+        ) {
+            Button("知道了") {
+                state.dismissShortFocusWarning()
+            }
+        } message: {
+            Text("不足 5 分钟的专注不会保存到专注记录（此提示只会显示一次）")
+        }
     }
 
     private var focusStage: some View {
