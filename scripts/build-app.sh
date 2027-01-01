@@ -508,7 +508,11 @@ plutil -lint "$CONTENTS/Info.plist"
 
 resolve_sign_identity
 echo "==> Code signing with identity: $SIGN_IDENTITY..."
-codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+CODESIGN_ARGS=(--force --deep --sign "$SIGN_IDENTITY")
+if [[ "$SIGN_IDENTITY" != "-" ]]; then
+  CODESIGN_ARGS+=(--options runtime --timestamp)
+fi
+codesign "${CODESIGN_ARGS[@]}" "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
 
 if [[ "$SHOULD_WRITE_VERSION" -eq 1 ]]; then
