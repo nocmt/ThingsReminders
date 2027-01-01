@@ -414,20 +414,26 @@ private struct FocusDurationEditor: View {
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 8) {
-                Button("取消", action: onCancel)
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity)
-                Button("确定", action: {
+                Button(action: onCancel) {
+                    Text("取消")
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 28)
+                }
+                .buttonStyle(.bordered)
+                Button(action: {
                     minutes = min(180, max(1, minutes))
                     onConfirm()
-                })
+                }) {
+                    Text("确定")
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 28)
+                }
                 .buttonStyle(.borderedProminent)
                 .tint(ThingsTheme.accentBlue)
-                .frame(maxWidth: .infinity)
             }
         }
         .padding(14)
-        .frame(width: 246)
+        .frame(width: 270)
         .background(ThingsTheme.cardBackground)
     }
 }
