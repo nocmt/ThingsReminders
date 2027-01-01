@@ -9,6 +9,7 @@ struct WorkspacePreferences: Codable, Equatable, Sendable {
     var isArchivedSectionExpanded = false
     var showCompletedInUserList = false
     var sidebarWidth: Double = 239
+    var focusPomodoroMinutes: Int?
 
     /// Keep unrelated changes that arrived from another window, process or iCloud.
     mutating func mergeChanges(from previous: Self, to next: Self) {
@@ -24,6 +25,9 @@ struct WorkspacePreferences: Codable, Equatable, Sendable {
             showCompletedInUserList = next.showCompletedInUserList
         }
         if previous.sidebarWidth != next.sidebarWidth { sidebarWidth = next.sidebarWidth }
+        if previous.focusPomodoroMinutes != next.focusPomodoroMinutes {
+            focusPomodoroMinutes = next.focusPomodoroMinutes
+        }
     }
 }
 

@@ -15,6 +15,7 @@ struct WorkspacePreferencesTests {
         bridge.isArchivedSectionExpanded = true
         bridge.showCompletedInUserList = true
         bridge.sidebarWidth = 277
+        bridge.focusPomodoroMinutes = 45
         bridge.cachedReminders = [ReminderItem(id: "private-id", listID: "list", title: "Private task")]
         bridge.manualTaskOrderByBucket["list"] = ["private-id"]
         bridge.setGlobalQuickEntryHotkey(.commandShiftSpace)
@@ -26,11 +27,16 @@ struct WorkspacePreferencesTests {
         #expect(other.collapsedAreaIDs == ["生活"])
         #expect(other.showCompletedInUserList && other.isArchivedSectionExpanded)
         #expect(other.sidebarWidth == 277)
+        #expect(other.focusPomodoroMinutes == 45)
         #expect(other.globalQuickEntryHotkey == .commandShiftSpace)
         other.sidebarWidth = 680
         #expect(other.sidebarWidth == 320)
         other.sidebarWidth = 0
         #expect(other.sidebarWidth == 200)
+        other.focusPomodoroMinutes = 999
+        #expect(other.focusPomodoroMinutes == 180)
+        other.focusPomodoroMinutes = 0
+        #expect(other.focusPomodoroMinutes == 1)
     }
 
     @Test func delayedRemindersSyncDoesNotEraseCloudPreferences() async {

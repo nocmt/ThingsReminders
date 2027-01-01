@@ -298,6 +298,13 @@ public final class AppState {
     public var newProjectAreaName: String?
     public var isSidebarVisible: Bool = true
     public var focusMode: FocusTimerMode = .pomodoro
+    public var focusPomodoroMinutes: Int {
+        get { bridge.focusPomodoroMinutes }
+        set { bridge.focusPomodoroMinutes = newValue }
+    }
+    public var focusTargetDuration: TimeInterval {
+        focusMode == .pomodoro ? TimeInterval(focusPomodoroMinutes * 60) : focusMode.defaultDuration
+    }
     public var focusTaskID: String?
     public var focusTaskTitle: String = ""
     public var focusSessionStartedAt: Date?
@@ -2544,7 +2551,7 @@ public final class AppState {
     public func finishFocus(now: Date = Date(), completed: Bool? = nil) {
         let elapsed = focusElapsed(at: now)
         if elapsed >= 1, let taskID = focusTaskID {
-            let wasCompleted = completed ?? (focusMode == .pomodoro && elapsed >= focusMode.defaultDuration)
+            let wasCompleted = completed ?? (focusMode == .pomodoro && elapsed >= focusTargetDuration)
             let session = FocusSession(
                 taskID: taskID,
                 taskTitle: focusTaskTitle,

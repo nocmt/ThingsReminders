@@ -75,4 +75,25 @@ struct FocusAppStateTests {
         #expect(state.focusSessions.first?.completed == true)
         #expect(state.focusSessions.first?.duration == 1500)
     }
+
+    @Test func usesConfiguredPomodoroDuration() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = MockRemindersStore()
+        store.lists = [ReminderList(id: "work", title: "工作")]
+        store.reminders = [ReminderItem(id: "task", listID: "work", title: "写周报")]
+        let state = AppState(store: store, focusStore: FocusSessionStore(baseDirectory: root))
+        await state.bootstrap()
+        state.focusPomodoroMinutes = 45
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+        state.startFocus(taskID: "task", mode: .pomodoro, now: start)
+        #expect(state.focusTargetDuration == 2_700)
+        state.finishFocus(now: start.addingTimeInterval(2_699))
+        #expect(state.focusSessions.first?.completed == false)
+
+        state.startFocus(taskID: "task", mode: .pomodoro, now: start)
+        state.finishFocus(now: start.addingTimeInterval(2_700))
+        #expect(state.focusSessions.last?.completed == true)
+    }
 }

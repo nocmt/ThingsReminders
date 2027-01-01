@@ -3,6 +3,8 @@ import ThingsRemindersCore
 
 struct FocusPageView: View {
     @Bindable var state: AppState
+    @State private var isDurationEditorPresented = false
+    @State private var durationDraftMinutes = 25
 
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -42,7 +44,7 @@ struct FocusPageView: View {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled, state.focusIsRunning else { return }
                 if state.focusMode == .pomodoro,
-                   state.focusElapsed() >= state.focusMode.defaultDuration {
+                   state.focusElapsed() >= state.focusTargetDuration {
                     state.finishFocus(completed: true)
                     return
                 }
@@ -92,6 +94,7 @@ struct FocusPageView: View {
             get: { state.focusMode },
             set: { newValue in
                 guard state.focusTaskID == nil, !state.focusIsRunning else { return }
+                isDurationEditorPresented = false
                 state.focusMode = newValue
             }
         )
@@ -134,10 +137,10 @@ struct FocusPageView: View {
     }
 
     private func timerDial(elapsed: TimeInterval) -> some View {
-        let target = max(1, state.focusMode.defaultDuration)
+        let target = max(1, state.focusTargetDuration)
         let progress = min(1, max(0, elapsed / target))
         let displaySeconds: TimeInterval = state.focusMode == .pomodoro
-            ? max(0, state.focusMode.defaultDuration - elapsed)
+            ? max(0, state.focusTargetDuration - elapsed)
             : elapsed
         return ZStack {
             Circle()
@@ -169,10 +172,47 @@ struct FocusPageView: View {
                 .animation(.easeOut(duration: 0.16),
                            value: FocusStopwatchDial.headTick(for: elapsed))
             }
-            Text(Self.formatDuration(displaySeconds))
-                .font(.system(size: 50, weight: .semibold).monospacedDigit())
-                .contentTransition(.numericText())
+            timerText(displaySeconds)
         }
+    }
+
+    @ViewBuilder
+    private func timerText(_ displaySeconds: TimeInterval) -> some View {
+        let label = Text(Self.formatDuration(displaySeconds))
+            .font(.system(size: 50, weight: .semibold).monospacedDigit())
+            .contentTransition(.numericText())
+        if canEditPomodoroDuration {
+            Button {
+                durationDraftMinutes = state.focusPomodoroMinutes
+                isDurationEditorPresented = true
+            } label: {
+                label
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("设置番茄时长")
+            .accessibilityLabel("番茄时长 \(state.focusPomodoroMinutes) 分钟，点击修改")
+            .popover(isPresented: $isDurationEditorPresented, arrowEdge: .bottom) {
+                FocusDurationEditor(
+                    minutes: $durationDraftMinutes,
+                    onCancel: { isDurationEditorPresented = false },
+                    onConfirm: {
+                        state.focusPomodoroMinutes = durationDraftMinutes
+                        isDurationEditorPresented = false
+                    }
+                )
+            }
+        } else {
+            label
+        }
+    }
+
+    private var canEditPomodoroDuration: Bool {
+        state.focusMode == .pomodoro
+            && !state.focusIsRunning
+            && state.focusSessionStartedAt == nil
     }
 
     @ViewBuilder
@@ -342,6 +382,53 @@ struct FocusPageView: View {
             return remaining == 0 ? "\(hours) h" : "\(hours) h \(remaining) m"
         }
         return "\(minutes) m"
+    }
+}
+
+private struct FocusDurationEditor: View {
+    @Binding var minutes: Int
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 8) {
+                TextField("", value: $minutes, format: .number)
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(.trailing)
+                    .font(.system(size: 15, weight: .medium).monospacedDigit())
+                    .padding(.horizontal, 10)
+                    .frame(width: 86, height: 32)
+                    .background(
+                        Color.secondary.opacity(0.10),
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(Color.secondary.opacity(0.14), lineWidth: 1)
+                    }
+                Stepper("", value: $minutes, in: 1...180)
+                    .labelsHidden()
+                Text("分钟")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                Button("取消", action: onCancel)
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
+                Button("确定", action: {
+                    minutes = min(180, max(1, minutes))
+                    onConfirm()
+                })
+                .buttonStyle(.borderedProminent)
+                .tint(ThingsTheme.accentBlue)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(14)
+        .frame(width: 246)
+        .background(ThingsTheme.cardBackground)
     }
 }
 

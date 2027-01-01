@@ -28,6 +28,10 @@ public final class SharedAppBridge {
         get { min(320, max(200, preferences.sidebarWidth)) }
         set { preferences.sidebarWidth = min(320, max(200, newValue)) }
     }
+    public var focusPomodoroMinutes: Int {
+        get { min(180, max(1, preferences.focusPomodoroMinutes ?? 25)) }
+        set { preferences.focusPomodoroMinutes = min(180, max(1, newValue)) }
+    }
     public var manualProjectOrderByArea: [String: [String]] = [:]
     public var manualTaskOrderByBucket: [String: [String]] = [:]
     public var cachedLists: [ReminderList] = []
