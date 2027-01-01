@@ -23,17 +23,34 @@ public enum FocusTimerMode: String, CaseIterable, Codable, Hashable, Sendable, I
 
 public enum FocusStopwatchDial {
     public static let tickCount = 60
+    public static let visibleTickCount = 12
 
-    public static func filledTickCount(for elapsed: TimeInterval) -> Int {
-        let seconds = max(0, Int(elapsed.rounded(.down)))
-        guard seconds > 0 else { return 0 }
-        let remainder = seconds % tickCount
-        return remainder == 0 ? tickCount : remainder
+    public static func elapsedSecond(for elapsed: TimeInterval) -> Int {
+        max(0, Int(elapsed.rounded(.down)))
+    }
+
+    public static func headTick(for elapsed: TimeInterval) -> Int? {
+        let seconds = elapsedSecond(for: elapsed)
+        guard seconds > 0 else { return nil }
+        return (seconds - 1) % tickCount
+    }
+
+    public static func opacity(for tick: Int, elapsed: TimeInterval) -> Double {
+        guard let head = headTick(for: elapsed) else { return 0 }
+        let normalizedTick = (tick % tickCount + tickCount) % tickCount
+        let seconds = elapsedSecond(for: elapsed)
+        if seconds <= visibleTickCount {
+            guard normalizedTick <= head else { return 0 }
+            let age = head - normalizedTick
+            return Double(visibleTickCount - age) / Double(visibleTickCount)
+        }
+        let age = (head - normalizedTick + tickCount) % tickCount
+        guard age < visibleTickCount else { return 0 }
+        return Double(visibleTickCount - age) / Double(visibleTickCount)
     }
 
     public static func isTickActive(_ tick: Int, elapsed: TimeInterval) -> Bool {
-        let normalizedTick = (tick % tickCount + tickCount) % tickCount
-        return normalizedTick < filledTickCount(for: elapsed)
+        opacity(for: tick, elapsed: elapsed) > 0
     }
 }
 

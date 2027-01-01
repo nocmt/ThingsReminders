@@ -167,9 +167,10 @@ struct FocusPageView: View {
             } else {
                 ZStack {
                     ForEach(0..<60, id: \.self) { tick in
+                        let tickOpacity = FocusStopwatchDial.opacity(for: tick, elapsed: elapsed)
                         Capsule()
-                            .fill(FocusStopwatchDial.isTickActive(tick, elapsed: elapsed)
-                                  ? ThingsTheme.accentBlue
+                            .fill(tickOpacity > 0
+                                  ? ThingsTheme.accentBlue.opacity(tickOpacity)
                                   : Color.secondary.opacity(0.18))
                             .frame(width: 2, height: tick.isMultiple(of: 5) ? 12 : 8)
                             .offset(y: -138)
@@ -177,8 +178,8 @@ struct FocusPageView: View {
                     }
                 }
                 .frame(width: 300, height: 300)
-                .animation(.easeOut(duration: 0.24),
-                           value: FocusStopwatchDial.filledTickCount(for: elapsed))
+                .animation(.easeOut(duration: 0.32),
+                           value: FocusStopwatchDial.elapsedSecond(for: elapsed))
             }
             timerText(displaySeconds)
         }

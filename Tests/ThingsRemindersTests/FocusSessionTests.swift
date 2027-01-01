@@ -17,20 +17,26 @@ struct FocusSessionStoreTests {
 }
 
 struct FocusStopwatchDialTests {
-    @Test func fillsClockwiseFromTwelve() {
-        #expect(FocusStopwatchDial.filledTickCount(for: 0) == 0)
+    @Test func startsAtTwelveAndFadesOlderTicks() {
+        #expect(FocusStopwatchDial.headTick(for: 0) == nil)
+        #expect(FocusStopwatchDial.headTick(for: 4) == 3)
         #expect((0..<4).allSatisfy { FocusStopwatchDial.isTickActive($0, elapsed: 4) })
+        #expect(FocusStopwatchDial.opacity(for: 0, elapsed: 4)
+                < FocusStopwatchDial.opacity(for: 3, elapsed: 4))
         #expect((4..<60).allSatisfy { !FocusStopwatchDial.isTickActive($0, elapsed: 4) })
 
-        #expect(FocusStopwatchDial.filledTickCount(for: 45) == 45)
-        #expect((0..<45).allSatisfy { FocusStopwatchDial.isTickActive($0, elapsed: 45) })
-        #expect((45..<60).allSatisfy { !FocusStopwatchDial.isTickActive($0, elapsed: 45) })
+        #expect(FocusStopwatchDial.headTick(for: 13) == 12)
+        #expect(!FocusStopwatchDial.isTickActive(0, elapsed: 13))
+        #expect((1...12).allSatisfy { FocusStopwatchDial.isTickActive($0, elapsed: 13) })
     }
 
-    @Test func completesRingAtSixtyAndRestarts() {
-        #expect(FocusStopwatchDial.filledTickCount(for: 60) == 60)
-        #expect((0..<60).allSatisfy { FocusStopwatchDial.isTickActive($0, elapsed: 60) })
-        #expect(FocusStopwatchDial.filledTickCount(for: 61) == 1)
+    @Test func wrapsTwelveTickWindowAtSixtySeconds() {
+        #expect(FocusStopwatchDial.headTick(for: 60) == 59)
+        #expect((48..<60).allSatisfy { FocusStopwatchDial.isTickActive($0, elapsed: 60) })
+        #expect(!FocusStopwatchDial.isTickActive(47, elapsed: 60))
+
+        #expect(FocusStopwatchDial.headTick(for: 61) == 0)
+        #expect((49..<60).allSatisfy { FocusStopwatchDial.isTickActive($0, elapsed: 61) })
         #expect(FocusStopwatchDial.isTickActive(0, elapsed: 61))
         #expect(!FocusStopwatchDial.isTickActive(1, elapsed: 61))
     }
