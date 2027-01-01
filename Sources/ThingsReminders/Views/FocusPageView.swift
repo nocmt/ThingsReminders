@@ -268,7 +268,7 @@ struct FocusPageView: View {
                             .frame(width: 150, height: 42)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(ThingsTheme.accentBlue)
+                    .tint(ThingsTheme.overdueRed)
                 }
             }
         }
