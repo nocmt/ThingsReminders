@@ -63,5 +63,6 @@ struct TaskPasteView: View {
                 }.disabled(excluded.count == plan.rows.count).keyboardShortcut(.defaultAction)
             }
         }.disabled(saving).interactiveDismissDisabled(saving).padding(24).frame(width: 510)
+        .background(ThingsTheme.canvasBackground)
     }
 }

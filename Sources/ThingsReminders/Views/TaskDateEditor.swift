@@ -558,7 +558,7 @@ struct TaskDateEditor: View {
                             chosenAlerts = Set(alerts + [customMinutes]).sorted()
                         }.disabled(!(1...10080).contains(customMinutes))
                     }
-                }.padding(16)
+                }.padding(16).background(ThingsTheme.canvasBackground)
             }
     }
 

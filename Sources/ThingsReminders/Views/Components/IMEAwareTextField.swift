@@ -4,17 +4,6 @@ import SwiftUI
 final class FocusableNSTextField: NSTextField {
     var onMultilinePaste: ((String) -> Void)?
 
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-           event.charactersIgnoringModifiers == "v", currentEditor() != nil,
-           let onMultilinePaste, stringValue.isEmpty,
-           let text = NSPasteboard.general.string(forType: .string),
-           text.split(whereSeparator: \.isNewline).count > 1 {
-            onMultilinePaste(text)
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
     var shouldAutoFocus = false
     var shouldSelectAllOnFocus = false
     var shouldSuppressAutoFocus = false

@@ -167,6 +167,14 @@ final class KeyboardShortcutMonitor {
             state.saveAndCloseExpandedCard()
             return nil
         }
+        if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "v",
+           let editor = responder as? NSTextView, editor.string.isEmpty,
+           let field = editor.delegate as? FocusableNSTextField, let paste = field.onMultilinePaste,
+           let text = NSPasteboard.general.string(forType: .string),
+           text.split(whereSeparator: \.isNewline).count > 1 {
+            paste(text)
+            return nil
+        }
         guard !(responder is NSTextView || responder is NSControl) else { return event }
 
         if mods.isEmpty {

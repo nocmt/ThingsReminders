@@ -54,7 +54,7 @@ struct TaskAlerts: View {
                         }
                     }
                 }
-            }.padding(20).frame(width: 350, height: 420)
+            }.padding(20).frame(width: 350, height: 420).background(ThingsTheme.canvasBackground)
         }
     }
 }
