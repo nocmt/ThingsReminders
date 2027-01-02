@@ -653,6 +653,19 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
         let updateAlerts = previousDueDate != dueDate || previousHasDueTime != hasDueTime
             || (previousStart ?? previousDueDate) != (startDate ?? dueDate)
             || (alertMinutes != nil && existingAlerts != alertMinutes?.sorted())
+        if !previousHasDueTime, let oldDay = previousDueDate,
+           let hour = UserDefaults.standard.object(forKey: "entryAllDayHour") as? Int, (0...23).contains(hour),
+           let oldDate = greg.date(bySettingHour: hour, minute: 0, second: 0, of: oldDay), updateAlerts {
+            let oldAlarms = (reminder.alarms ?? []).filter {
+                $0.structuredLocation == nil && $0.absoluteDate == oldDate
+            }
+            if !oldAlarms.isEmpty {
+                for alarm in oldAlarms { reminder.removeAlarm(alarm) }
+                if !hasDueTime, let dueDate, let newDate = greg.date(bySettingHour: hour, minute: 0, second: 0, of: dueDate) {
+                    reminder.addAlarm(EKAlarm(absoluteDate: newDate))
+                }
+            }
+        }
         if updateAlerts, previousHasDueTime, let oldDue = previousDueDate,
            alertMinutes != nil {
             for alarm in reminder.alarms ?? [] where alertOffset(alarm, due: oldDue, start: previousStart) != nil {

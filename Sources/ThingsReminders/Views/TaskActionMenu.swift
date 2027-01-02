@@ -417,7 +417,10 @@ struct TaskActionMenu: View {
         Task { await state.applyQuickSchedule(change, ids: targets) }
     }
 
-    private func saveClock() { commitTime(); close() }
+    private func saveClock() {
+        let cal = Calendar.current
+        schedule(.time(hour: cal.component(.hour, from: manualTime), minute: cal.component(.minute, from: manualTime)))
+    }
 
     private func clock(_ item: ReminderItem) -> some View {
         VStack(spacing: 8) {
@@ -430,7 +433,11 @@ struct TaskActionMenu: View {
                 manualTime = item.hasDueTime ? item.effectiveScheduleDate ?? Date() : Date()
                 clockIDs = ids
             }
-            Text("改完后点外部保存，Esc 取消").font(.callout).foregroundStyle(.secondary)
+            if item.isRecurring && dirtyTime {
+                Button("选择修改范围…") { saveClock() }.buttonStyle(.borderedProminent)
+            } else {
+                Text("改完后点外部保存，Esc 取消").font(.callout).foregroundStyle(.secondary)
+            }
             Divider()
             ForEach([9, 12, 15, 18, 20], id: \.self) { hour in
                 action(String(format: "%02d:00", hour), hour >= 18 ? "moon" : "clock") {

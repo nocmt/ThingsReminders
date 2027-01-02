@@ -6035,6 +6035,7 @@ public final class AppState {
             guard var item = reminder(for: id) else { continue }
             let previous = item
             item.dueDate = effectiveDue
+            if !effectiveHasTime { item.alertMinutes = nil }
             item.hasDueTime = effectiveHasTime
             item.startDate = nil
             item.setEveningTag(effectiveEvening)
