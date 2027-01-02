@@ -4045,6 +4045,45 @@ public final class AppState {
         }
     }
 
+    public func advanceOccurrence(id: String, movingCurrentTo change: QuickSchedule? = nil) async {
+        guard let item = reminder(for: id), let next = item.advancingOccurrence(),
+              list(for: item.listID)?.allowsContentModifications == true else {
+            errorMessage = "没有下一次可用的重复日期。"
+            return
+        }
+        var snapshots = [UndoSnapshot(previous: item, after: next)]
+        var exception: ReminderItem?
+        if let change {
+            guard let moved = change.applying(to: item) else { return }
+            var draft = ReminderDraft(title: item.title, listID: item.listID, notesBody: item.notesBody,
+                checklist: item.checklist, tags: item.tags, dueDate: moved.dueDate, hasDueTime: moved.hasDueTime,
+                deadlineDate: item.deadlineDate, priority: item.priority, url: item.url, parentReminderID: item.parentReminderID)
+            draft.alertMinutes = moved.alertMinutes
+            do {
+                exception = try await store.createReminder(draft)
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+        }
+        guard await saveItemResult(next) else {
+            if let exception {
+                do {
+                    try await store.deleteReminder(id: exception.id)
+                    reminders.removeAll { $0.id == exception.id }
+                } catch { errorMessage = "改期失败，未能移除临时任务，请刷新后检查。" }
+            }
+            return
+        }
+        if let exception {
+            if reminder(for: exception.id) == nil { reminders.insert(exception, at: 0) }
+            snapshots.append(UndoSnapshot(previous: nil, after: exception))
+        }
+        let message = exception == nil ? "已跳过本次" : "已修改本次"
+        recordUndo(description: message, snapshots: snapshots)
+        showToast(UndoToast(message: message, canUndo: true))
+    }
+
     public func applyQuickSchedule(_ change: QuickSchedule, ids: [String], now: Date = Date(), calendar: Calendar = .current) async {
         guard authState == .fullAccess else { return }
         var seen = Set<String>()

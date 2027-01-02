@@ -108,13 +108,14 @@ private final class TaskMenuPresenter: NSObject, NSPopoverDelegate {
 }
 
 struct TaskActionMenu: View {
-    enum Page: String { case main, date, clock, move, tags, priority, focus, more }
+    enum Page: String { case main, date, scope, clock, move, tags, priority, focus, more }
     @Bindable var state: AppState
     let id: String
     var initialPage: Page = .main
     var back: (() -> Void)? = nil
     let close: () -> Void
     @State private var page: Page?
+    @State private var occurrenceChange: QuickSchedule?
     @State private var tag = ""
     @State private var hovering = ""
     @State private var flyout: Page?
@@ -168,6 +169,12 @@ struct TaskActionMenu: View {
             dates(item)
             priorities(item)
             Divider().padding(.vertical, 3)
+            if ids.count == 1, item.advancingOccurrence() != nil {
+                action("跳过本次", "forward.end") {
+                    close()
+                    Task { await state.advanceOccurrence(id: id) }
+                }
+            }
             action("时间", "clock", value: timeText(item)) { page = .clock }
             action(item.isCompleted ? "重新打开" : "标记完成", "checkmark.circle") {
                 close()
@@ -198,6 +205,17 @@ struct TaskActionMenu: View {
             }
             action("更多操作", "ellipsis.circle", value: "›") { page = .more }
             action("删除", "trash", danger: true) { close(); Task { await state.deleteSelected() } }
+        case .scope:
+            if let change = occurrenceChange {
+                action("仅修改本次", "calendar") {
+                    close()
+                    Task { await state.advanceOccurrence(id: id, movingCurrentTo: change) }
+                }
+                action("修改本次及以后", "repeat") {
+                    close()
+                    Task { await state.applyQuickSchedule(change, ids: [id]) }
+                }
+            }
         case .date:
             TaskDateEditor(
                 item: item,
@@ -372,6 +390,13 @@ struct TaskActionMenu: View {
     }
 
     private func schedule(_ change: QuickSchedule) {
+        if ids.count == 1, let current = state.reminder(for: id), current.advancingOccurrence() != nil,
+           let changed = change.applying(to: current), changed.dueDate != current.dueDate {
+            dirtyTime = false
+            occurrenceChange = change
+            page = .scope
+            return
+        }
         let targets = ids
         dirtyTime = false
         close()
