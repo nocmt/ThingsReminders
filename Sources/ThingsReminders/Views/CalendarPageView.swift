@@ -803,7 +803,7 @@ struct CalendarPageView: View {
     }
 
     private func periodTitle(for days: [Date]) -> String {
-        if mode == .week, let first = days.first, let last = days.last {
+        if mode != .month, let first = days.first, let last = days.last {
             return "\(Self.weekRangeFormatter.string(from: first)) – \(Self.weekRangeFormatter.string(from: last))"
         }
         return Self.monthTitleFormatter.string(from: displayedMonth)

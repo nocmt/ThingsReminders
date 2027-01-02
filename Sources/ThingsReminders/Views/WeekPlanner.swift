@@ -62,11 +62,11 @@ struct WeekPlanner: View {
                     Divider().frame(height: hour, alignment: .top)
                 }
             }.background(target == day ? Color.accentColor.opacity(0.08) : .clear)
-            Divider()
+            Divider().frame(height: hour * 24)
             ForEach(items) { item in
                 if let end = item.dueDate {
                     let start = item.startDate ?? end
-                    let length = start < end ? max(15, Int(end.timeIntervalSince(start) / 60)) : 60
+                    let length = start < end ? max(15, Int(end.timeIntervalSince(max(day, start)) / 60)) : 60
                     let minutes = length + (resizingID == item.id ? extra : 0)
                     let top = max(0, start.timeIntervalSince(day) / 3600 * hour)
                     VStack(alignment: .leading, spacing: 0) {
