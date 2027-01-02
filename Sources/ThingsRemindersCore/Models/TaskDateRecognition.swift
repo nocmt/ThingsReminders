@@ -4,8 +4,25 @@ import Foundation
 /// in the editor until submission so typing, IME composition and opt-out are lossless.
 public struct TaskDateRecognition: Equatable, Sendable {
     public let title: String
-    public let dueDate: Date
+    public var dueDate: Date
     public let hasTime: Bool
+    public var startDate: Date?
+    public var recurrenceRule: RecurrenceRule?
+    public var advance: Int?
+    public var deadlineOnly = false
+    public var tags: [String] = []
+    public var priority: TaskPriority?
+
+    public var summary: String {
+        var parts = [String]()
+        if let rule = recurrenceRule { parts.append(rule.baseDisplayName) }
+        if deadlineOnly { parts.append("截止") }
+        if let startDate { parts.append(startDate.formatted(date: .omitted, time: .shortened) + " →") }
+        parts.append(dueDate.formatted(date: .abbreviated, time: hasTime ? .shortened : .omitted))
+        if let advance { parts.append("提前 \(advance) 分钟") }
+        if let priority { parts.append(priority.displayName) }
+        return (parts + tags.map { "#" + $0 }).joined(separator: " ")
+    }
 
     private static let datePattern = try! NSRegularExpression(pattern:
         #"大后天|后天|明天|今天|明早|明晚|今晚|今早|(?:下下|下|本|这)?(?:星期|周|礼拜)[一二三四五六日天]|(?<![\d./-])(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]?(?!\d)|(?<![\d./-])(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}/\d{1,2})(?![\d/-])"#
@@ -20,6 +37,107 @@ public struct TaskDateRecognition: Equatable, Sendable {
     public static func parse(
         _ text: String, now: Date = Date(), contextDay: Date? = nil, calendar: Calendar = .current
     ) -> Self? {
+        guard !text.contains("://") else { return nil }
+        var input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var tags: [String] = []
+        var priority: TaskPriority?
+        let meta = try! NSRegularExpression(pattern: #"(?:^|\s)(#[\p{L}\d_-]+|[!！][高中低])(?=\s|$)"#)
+        for match in meta.matches(in: input, range: NSRange(input.startIndex..., in: input)).reversed() {
+            let token = (input as NSString).substring(with: match.range(at: 1))
+            if token.first == "#" {
+                tags.insert(String(token.dropFirst()), at: 0)
+            } else {
+                priority = token.last == "高" ? .high : (token.last == "中" ? .medium : .low)
+            }
+            input = (input as NSString).replacingCharacters(in: match.range, with: "")
+        }
+        var advance: Int?
+        if let range = input.range(of: #"提前\d{1,4}(分钟|小时|天)提醒"#, options: .regularExpression) {
+            let token = String(input[range])
+            guard let count = Int(token.filter(\.isNumber)) else { return nil }
+            let value = count * (token.contains("天") ? 1440 : token.contains("小时") ? 60 : 1)
+            guard (1...10080).contains(value) else { return nil }
+            advance = value
+            input.removeSubrange(range)
+        }
+        var rule: RecurrenceRule?
+        if let range = input.range(of: #"每个?(工作日|天|日|周[一二三四五六日天]|星期[一二三四五六日天]|月\d{1,2}[日号])"#, options: .regularExpression) {
+            let token = String(input[range])
+            var replacement = "今天"
+            if token.contains("工作日") {
+                rule = .weekdays
+            } else if token.contains("周") || token.contains("星期") {
+                replacement = "周" + String(token.suffix(1))
+                rule = .weekly
+            } else if token.contains("月") {
+                guard let day = Int(token.filter(\.isNumber)), (1...31).contains(day),
+                      let candidate = calendar.nextDate(after: calendar.startOfDay(for: now).addingTimeInterval(-1),
+                        matching: DateComponents(day: day), matchingPolicy: .strict) else { return nil }
+                replacement = "\(calendar.component(.year, from: candidate))年\(calendar.component(.month, from: candidate))月\(day)日"
+                rule = .monthly
+            } else {
+                rule = .daily
+            }
+            input.replaceSubrange(range, with: replacement)
+        }
+        var endText: String?
+        let clocks = timePattern.matches(in: input, range: NSRange(input.startIndex..., in: input))
+        if clocks.count == 2 {
+            let start = NSMaxRange(clocks[0].range)
+            let gap = NSRange(location: start, length: clocks[1].range.location - start)
+            let ns = input as NSString
+            guard rule == nil, ["到","至","-","–","~","—"].contains(ns.substring(with: gap).trimmingCharacters(in: .whitespaces)) else { return nil }
+            var end = ns.substring(with: clocks[1].range)
+            if clocks[1].range(at: 1).location == NSNotFound, clocks[0].range(at: 1).location != NSNotFound,
+               let h = number(ns.substring(with: clocks[1].range(at: 2))), h < 12 {
+                end = ns.substring(with: clocks[0].range(at: 1)) + end
+            }
+            endText = end
+            input = ns.replacingCharacters(in: NSUnionRange(gap, clocks[1].range), with: "")
+        }
+        var deadline = false
+        if let date = datePattern.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)),
+           (input as NSString).substring(from: NSMaxRange(date.range)).hasPrefix("之前") {
+            input = (input as NSString).replacingCharacters(in: NSRange(location: NSMaxRange(date.range), length: 2), with: "")
+            deadline = true
+        }
+        guard var result = simple(input, now: now, contextDay: contextDay, calendar: calendar),
+              advance == nil || result.hasTime, !deadline || (rule == nil && !result.hasTime) else { return nil }
+        if let endText {
+            let day = calendar.startOfDay(for: result.dueDate)
+            guard let end = simple(endText + " 结束", now: day, contextDay: day, calendar: calendar),
+                  end.dueDate > result.dueDate else { return nil }
+            result.startDate = result.dueDate
+            result.dueDate = end.dueDate
+        }
+        if let rule {
+            var candidate = result.dueDate
+            if result.hasTime && candidate < now {
+                let unit: Calendar.Component = rule.frequency == .monthly ? .month : rule == .weekly ? .weekOfYear : .day
+                if unit == .month {
+                    let fields = calendar.dateComponents([.day, .hour, .minute], from: candidate)
+                    guard let next = calendar.nextDate(after: now, matching: fields, matchingPolicy: .strict) else { return nil }
+                    candidate = next
+                } else {
+                    guard let next = calendar.date(byAdding: unit, value: 1, to: candidate) else { return nil }
+                    candidate = next
+                }
+            }
+            while rule == .weekdays && [1,7].contains(calendar.component(.weekday, from: candidate)) {
+                guard let next = calendar.date(byAdding: .day, value: 1, to: candidate) else { return nil }
+                candidate = next
+            }
+            result.dueDate = candidate
+        }
+        result.recurrenceRule = rule
+        result.advance = advance
+        result.deadlineOnly = deadline
+        result.tags = tags
+        result.priority = priority
+        return result
+    }
+
+    private static func simple(_ text: String, now: Date, contextDay: Date?, calendar: Calendar) -> Self? {
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty, !input.contains("://"),
               input.range(of: #"每(?:个)?(?:天|日|周|月|年|星期|工作日|晚|早)"#, options: .regularExpression) == nil else { return nil }
@@ -162,9 +280,14 @@ public struct TaskDateRecognition: Equatable, Sendable {
     public func applying(to item: ReminderItem) -> ReminderItem {
         var updated = item
         updated.title = title
-        updated.dueDate = dueDate
+        updated.dueDate = deadlineOnly ? nil : dueDate
+        if deadlineOnly { updated.deadlineDate = dueDate }
+        if let recurrenceRule { updated.recurrenceRule = recurrenceRule }
+        if let advance { updated.alertMinutes = [advance] }
+        updated.tags = NotesCodec.normalizeTags(updated.tags + tags)
+        updated.priority = priority ?? updated.priority
         updated.hasDueTime = hasTime
-        updated.startDate = nil
+        updated.startDate = startDate
         updated.setSomeday(false)
         updated.setAnytimeTag(false)
         updated.setEveningTag(false)
@@ -175,8 +298,18 @@ public struct TaskDateRecognition: Equatable, Sendable {
 extension ReminderDraft {
     mutating func recognizeSchedule(now: Date = Date(), calendar: Calendar = .current) {
         guard let parsed = TaskDateRecognition.parse(title, now: now, contextDay: dueDate, calendar: calendar) else { return }
+        applyRecognition(parsed)
+    }
+
+    public mutating func applyRecognition(_ parsed: TaskDateRecognition) {
         title = parsed.title
-        dueDate = parsed.dueDate
+        dueDate = parsed.deadlineOnly ? nil : parsed.dueDate
+        if parsed.deadlineOnly { deadlineDate = parsed.dueDate }
+        startDate = parsed.startDate
+        if let rule = parsed.recurrenceRule { recurrenceRule = rule }
+        if let advance = parsed.advance { alertMinutes = [advance] }
+        tags = NotesCodec.normalizeTags(tags + parsed.tags)
+        priority = parsed.priority ?? priority
         hasDueTime = parsed.hasTime
         tags.removeAll { ReminderItem.somedayTagNames.contains($0.lowercased()) || ReminderItem.anytimeTagNames.contains($0.lowercased()) }
     }

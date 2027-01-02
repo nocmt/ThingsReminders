@@ -41,10 +41,33 @@ struct TaskDateRecognitionTests {
         }
     }
 
+    @Test func advancedSchedules() throws {
+        func draft(_ text: String) -> ReminderDraft {
+            var value = ReminderDraft(title: text)
+            value.recognizeSchedule(now: date(30, 15), calendar: calendar)
+            return value
+        }
+        let interval = draft("明天下午3点到5点需求评审提前15分钟提醒 #开发 !高")
+        #expect(interval.title == "需求评审")
+        #expect(interval.startDate == date(31, 15))
+        #expect(interval.dueDate == date(31, 17))
+        #expect(interval.priority == .high && interval.tags == ["开发"])
+        #expect(interval.alertMinutes == [15])
+        #expect(draft("每周五下午5点写周报").recurrenceRule == .weekly)
+        #expect(draft("每个工作日上午9点开会").dueDate == date(31, 9))
+        #expect(draft("每月15号交房租").recurrenceRule == .monthly)
+        #expect(draft("下周一之前完成需求文档").deadlineDate == date(35))
+        let monthly = ReminderItem(id: "1", listID: "a", title: "月末", dueDate: date(31),
+            recurrenceRule: RecurrenceRule(frequency: .monthly, end: .afterCount(2)))
+        let next = try #require(monthly.advancingOccurrence(calendar: calendar))
+        #expect(next.dueDate == date(62))
+        #expect(next.advancingOccurrence(calendar: calendar) == nil)
+    }
+
     @Test func leaveAmbiguousOrInvalidInputUntouched() {
         for text in ["周报", "明天", "准备 2月30日 材料", "明天25:00开会", "10:90集合",
-                     "版本 1.2.3", "买一点水果", "明天或后天聚餐", "10:00-11:00周会",
-                     "每周一9点站会", "https://example.com/2026/11/03", "完成 #明天"] {
+                     "版本 1.2.3", "买一点水果", "明天或后天聚餐", "10:00-09:00周会",
+                     "每周一或周二9点站会", "https://example.com/2026/11/03", "完成 #明天"] {
             #expect(TaskDateRecognition.parse(text, now: date(30), calendar: calendar) == nil, "\(text)")
         }
     }

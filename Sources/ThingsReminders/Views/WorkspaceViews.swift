@@ -171,7 +171,7 @@ struct InlineTaskEntry: View {
                 Button { recognize = false } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "calendar")
-                        Text(date.dueDate.formatted(date: .abbreviated, time: date.hasTime ? .shortened : .omitted))
+                        Text(date.summary).lineLimit(2).help(date.summary)
                         Image(systemName: "xmark.circle.fill")
                     }.font(.system(size: 13)).foregroundStyle(ThingsTheme.accentBlue)
                         .padding(.horizontal, 10).frame(height: 28)

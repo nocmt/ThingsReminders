@@ -376,7 +376,7 @@ struct QuickEntrySheet: View {
             resolvedListID = String(selectedTarget.dropFirst(8))
         }
 
-        let draft = ReminderDraft(
+        var draft = ReminderDraft(
             title: match?.title ?? trimmedTitle,
             listID: resolvedListID,
             notesBody: parsedNotes.body,
@@ -389,6 +389,7 @@ struct QuickEntrySheet: View {
             recurrenceRule: (match != nil || (includeDate && !isSomeday)) ? recurrencePreset.rule : nil
         )
 
+        if let match { draft.applyRecognition(match) }
         guard !saving else { return }
         saving = true
         Task {
