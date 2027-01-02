@@ -3,6 +3,30 @@ import Testing
 @testable import ThingsRemindersCore
 
 @MainActor struct TaskRevisionTests {
+    @Test func focusOnlyReportAndBreaks() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = MockRemindersStore()
+        store.lists = [ReminderList(id: "inbox", title: "工作", isDefault: true)]
+        store.reminders = [ReminderItem(id: "a", listID: "inbox", title: "准备")]
+        let state = AppState(store: store, focusStore: FocusSessionStore(baseDirectory: root))
+        await state.bootstrap()
+        let end = Date()
+        state.focusPomodoroMinutes = 25
+        state.startFocus(taskID: "a", mode: .pomodoro, now: end.addingTimeInterval(-1500))
+        state.tickFocus(now: end)
+        #expect(state.breakUntil != nil)
+        #expect(state.focusSessions.count == 1)
+        #expect(state.focusSessions.first?.duration == 1500)
+        var options = WeeklyMarkdownReport.Options(year: Calendar.current.component(.year, from: end))
+        options.includeFocus = true
+        let report = WeeklyMarkdownReport(items: [], lists: store.lists, options: options, sessions: state.focusSessions)
+        #expect(report.count == 0 && report.weekCount == 1)
+        #expect(report.markdown.contains("25 分钟"))
+        let text = try report.updating(report.markdown)
+        #expect(text.contains("25 分钟"))
+    }
+
     @Test func linkAndRevision() async throws {
         let store = MockRemindersStore()
         store.lists = [ReminderList(id: "inbox", title: "默认", isDefault: true)]

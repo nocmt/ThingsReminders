@@ -175,7 +175,7 @@ public struct WeeklyMarkdownReport {
     /// Replace only the generated region. Do not normalize manual text, BOM or newlines.
     public func updating(_ original: String) throws -> String {
         guard annual else { throw UpdateError.scopeMismatch }
-        guard count > 0 else { throw UpdateError.empty }
+        guard weekCount > 0 else { throw UpdateError.empty }
         let rows = original.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         let markers = rows.filter { $0.hasPrefix("<!-- ThingsReminders weekly ") }
         guard markers.count == 2 else { throw UpdateError.invalidFile }

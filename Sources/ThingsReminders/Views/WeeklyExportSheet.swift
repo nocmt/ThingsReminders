@@ -188,10 +188,10 @@ struct WeeklyExportSheet: View {
                 } label: {
                     Label("复制", systemImage: "doc.on.doc")
                 }
-                .disabled(report.count == 0 || state.isLoading)
+                .disabled(report.weekCount == 0 || state.isLoading)
             }
             ScrollView {
-                if report.count > 0 {
+                if report.weekCount > 0 {
                     // Keep file maintenance markers in saved and copied Markdown only.
                     Text(verbatim: report.markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
                         .filter { !$0.hasPrefix("<!-- ThingsReminders weekly ") }
@@ -205,7 +205,7 @@ struct WeeklyExportSheet: View {
             .background(Color.secondary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.14)))
             .overlay {
-                if report.count == 0 {
+                if report.weekCount == 0 {
                     Label("所选范围内没有任务", systemImage: "doc.text")
                         .foregroundStyle(.secondary)
                 }
@@ -225,7 +225,7 @@ struct WeeklyExportSheet: View {
             if options.period == .year {
                 Button("更新已有年报…") { save(report, update: true) }
                     .help("只更新自动生成区域，保留区域外的手写总结")
-                    .disabled(report.count == 0 || state.isLoading)
+                    .disabled(report.weekCount == 0 || state.isLoading)
             }
             if !feedback.isEmpty {
                 Text(feedback).font(.callout).foregroundStyle(failed ? Color.red : Color.secondary)
@@ -234,7 +234,7 @@ struct WeeklyExportSheet: View {
             Spacer(minLength: 0)
             Button("另存为…") { save(report, update: false) }
                 .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-                .disabled(report.count == 0 || state.isLoading)
+                .disabled(report.weekCount == 0 || state.isLoading)
         }
         .controlSize(.large)
         .padding(.horizontal, 24)
