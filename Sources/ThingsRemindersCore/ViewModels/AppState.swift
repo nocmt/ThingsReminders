@@ -2619,7 +2619,9 @@ public final class AppState {
                 startedAt: focusSessionStartedAt ?? now.addingTimeInterval(-elapsed),
                 endedAt: now,
                 duration: elapsed,
-                completed: wasCompleted
+                completed: wasCompleted,
+                listID: reminder(for: taskID)?.listID,
+                listTitle: reminder(for: taskID).flatMap { list(for: $0.listID)?.qualifiedDisplayTitle }
             )
             focusSessions.append(session)
             do {

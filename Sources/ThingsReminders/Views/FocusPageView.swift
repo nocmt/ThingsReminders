@@ -3,6 +3,9 @@ import ThingsRemindersCore
 
 struct FocusPageView: View {
     @Bindable var state: AppState
+    @State private var statsPeriod = 0
+    @State private var byList = false
+    @State private var statsOffset = 0
     @State private var isDurationEditorPresented = false
     @State private var durationDraftMinutes = 25
 
@@ -299,6 +302,7 @@ struct FocusPageView: View {
                         metricCard("总专注时长", value: Self.formatSummaryDuration(state.focusTotalDuration))
                     }
 
+                    statistics
                     HStack {
                         Text("专注记录")
                             .font(.system(size: 16, weight: .semibold))
@@ -336,6 +340,62 @@ struct FocusPageView: View {
                 .padding(.bottom, 30)
             }
             .appScrollBarStyle(.slimOverlay)
+        }
+    }
+
+    private var statistics: some View {
+        let cal = CalendarGridHelper.mondayFirstCalendar()
+        let unit: Calendar.Component = statsPeriod == 0 ? .weekOfYear : .month
+        let day = cal.date(byAdding: unit, value: statsOffset, to: Date()) ?? Date()
+        let period = cal.dateInterval(of: unit, for: day)
+        let sessions = state.focusSessions.filter { session in
+            guard let period else { return false }
+            return session.endedAt >= period.start && session.endedAt < period.end
+        }
+        let groups = Dictionary(grouping: sessions) { session in
+            if byList { return session.listID ?? state.reminder(for: session.taskID)?.listID ?? "" }
+            return session.taskID ?? session.taskTitle
+        }
+        let rows = groups.map { key, records in
+            let name = byList ? state.list(for: key)?.qualifiedDisplayTitle ?? records.first?.listTitle ?? "未分类"
+                              : state.reminder(for: key)?.title ?? records.first?.taskTitle ?? "未命名"
+            return (id: key, name: name, duration: records.reduce(0) { $0 + $1.duration })
+        }.sorted { $0.duration > $1.duration }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("时间分布").font(.headline)
+                Spacer()
+                Picker("分组", selection: $byList) {
+                    Text("任务").tag(false)
+                    Text("清单").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 112)
+                Picker("周期", selection: $statsPeriod) {
+                    Text("周").tag(0)
+                    Text("月").tag(1)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 78)
+                    .onChange(of: statsPeriod) { _, _ in statsOffset = 0 }
+            }
+            if let period {
+                HStack {
+                    Button { statsOffset -= 1 } label: { Image(systemName: "chevron.left") }
+                    Text(period.start.formatted(date: .abbreviated, time: .omitted) + " – " +
+                         period.end.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted))
+                    Button { statsOffset += 1 } label: { Image(systemName: "chevron.right") }.disabled(statsOffset == 0)
+                    Spacer()
+                    Text(Self.formatSummaryDuration(rows.reduce(0) { $0 + $1.duration }))
+                }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(rows, id: \.id) { row in
+                VStack(spacing: 4) {
+                    HStack {
+                        Text(row.name).lineLimit(1)
+                        Spacer()
+                        Text(Self.formatSummaryDuration(row.duration)).monospacedDigit()
+                    }
+                    ProgressView(value: row.duration, total: max(1, rows.first?.duration ?? 1))
+                }.font(.callout)
+            }
+            if rows.isEmpty { Text("此时段暂无记录").foregroundStyle(.secondary) }
         }
     }
 

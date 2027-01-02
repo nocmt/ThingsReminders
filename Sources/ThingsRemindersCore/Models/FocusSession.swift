@@ -57,6 +57,8 @@ public enum FocusStopwatchDial {
 public struct FocusSession: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
     public let taskID: String?
+    public let listID: String?
+    public let listTitle: String?
     public let taskTitle: String
     public let mode: FocusTimerMode
     public let startedAt: Date
@@ -72,10 +74,14 @@ public struct FocusSession: Identifiable, Codable, Hashable, Sendable {
         startedAt: Date,
         endedAt: Date,
         duration: TimeInterval,
-        completed: Bool
+        completed: Bool,
+        listID: String? = nil,
+        listTitle: String? = nil
     ) {
         self.id = id
         self.taskID = taskID
+        self.listID = listID
+        self.listTitle = listTitle
         self.taskTitle = taskTitle
         self.mode = mode
         self.startedAt = startedAt
