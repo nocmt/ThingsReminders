@@ -8,6 +8,7 @@ struct CapsuleSelector<Value: Hashable>: View {
     var icon: ((Value) -> String)?
     let title: (Value) -> String
     @Namespace private var namespace
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -30,7 +31,7 @@ struct CapsuleSelector<Value: Hashable>: View {
                     .background {
                         if selected {
                             Capsule()
-                                .fill(ThingsTheme.cardBackground)
+                                .fill(scheme == .dark ? Color.white.opacity(0.17) : ThingsTheme.cardBackground)
                                 .shadow(color: .black.opacity(0.09), radius: 2, y: 1)
                                 .matchedGeometryEffect(id: "selection", in: namespace)
                         }

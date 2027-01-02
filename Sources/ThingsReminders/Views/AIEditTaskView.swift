@@ -12,10 +12,11 @@ struct AIEditTaskView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("AI 整理任务", systemImage: "sparkles")
-                .font(.system(size: 18, weight: .semibold))
-                .labelStyle(.titleAndIcon)
-                .foregroundStyle(.primary)
+            HStack(spacing: 9) {
+                Image(systemName: "sparkles").foregroundStyle(ThingsTheme.accentBlue)
+                Text("AI 整理任务")
+            }
+            .font(.system(size: 18, weight: .semibold))
             CapsuleSelector(label: "整理方式", selection: $mode, options: TaskRevision.allCases,
                             height: 40, title: \.rawValue)
                 .onChange(of: mode) { _, _ in result = ""; failure = "" }

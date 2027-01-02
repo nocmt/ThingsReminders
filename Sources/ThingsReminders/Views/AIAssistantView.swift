@@ -52,6 +52,11 @@ struct AIAssistantView: View {
         .onExitCommand { dismiss() }
     }
 
+    private func openAISettings() {
+        PreferencesSection.selectAI()
+        openSettings()
+    }
+
     private var header: some View {
         HStack(spacing: 10) {
             Image(systemName: "sparkles")
@@ -71,7 +76,7 @@ struct AIAssistantView: View {
                 .foregroundStyle(.secondary)
             }
             Button {
-                openSettings()
+                openAISettings()
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 14, weight: .medium))
@@ -241,8 +246,7 @@ struct AIAssistantView: View {
                         Text("创建 \(pendingPlan.count) 个待办").frame(minWidth: 100)
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(ThingsTheme.accentBlue)
+                .buttonStyle(AccentActionStyle())
                 .disabled(pendingPlan.isEmpty || creating || targetListID.isEmpty)
             }
         }
@@ -273,7 +277,7 @@ struct AIAssistantView: View {
                 .lineLimit(2)
             Spacer()
             if !configurationStore.load().isConfigured {
-                Button("打开设置") { openSettings() }
+                Button("打开设置") { openAISettings() }
                     .buttonStyle(.plain)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(ThingsTheme.accentBlue)
@@ -323,8 +327,7 @@ struct AIAssistantView: View {
                         Label("发送", systemImage: "paperplane.fill").frame(minWidth: 70)
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(ThingsTheme.accentBlue)
+                .buttonStyle(AccentActionStyle())
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(loading || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
