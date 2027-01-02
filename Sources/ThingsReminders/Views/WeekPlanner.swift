@@ -65,12 +65,13 @@ struct WeekPlanner: View {
             Divider().frame(height: hour * 24)
             ForEach(items) { item in
                 if let end = item.dueDate {
-                    let start = item.startDate ?? end
-                    let length = start < end ? max(15, Int(end.timeIntervalSince(max(day, start)) / 60)) : 60
+                    let start = item.scheduleRange()?.start ?? end
+                    let length = start < end ? max(15, Int(end.timeIntervalSince(start) / 60)) : 60
+                    let beforeDay = max(0, Int(day.timeIntervalSince(start) / 60))
                     let minutes = length + (resizingID == item.id ? extra : 0)
-                    let top = max(0, start.timeIntervalSince(day) / 3600 * hour)
+                    let top = max(0, CGFloat(calendar.component(.hour, from: start) * 60 + calendar.component(.minute, from: start)) / 60 * hour) * (start < day ? 0 : 1)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(item.title).lineLimit(2).padding(.horizontal, 5).font(.caption.bold())
+                        Text(item.title).lineLimit(2).padding(.horizontal, 6).padding(.top, 3).font(.system(size: 12, weight: .medium))
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .draggable(DragPayload.tasks([item.id]).encoded)
                         Capsule().fill(Color.accentColor).frame(width: 22, height: 3)
@@ -84,7 +85,7 @@ struct WeekPlanner: View {
                                 extra = 0
                             })
                     }
-                    .frame(height: max(26, min(hour * 24 - top, CGFloat(minutes) / 60 * hour)))
+                    .frame(height: max(26, min(hour * 24 - top, CGFloat(minutes - beforeDay) / 60 * hour)))
                     .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
                     .padding(.horizontal, 2).offset(y: top)
                     .help("\(item.title) · \(minutes) 分钟")
@@ -94,13 +95,19 @@ struct WeekPlanner: View {
         .dropDestination(for: String.self) { strings, point in
             guard let raw = strings.first, case .tasks(let ids) = DragPayload.parse(raw),
                   let id = ids.first, let item = state.reminder(for: id),
-                  let start = calendar.date(byAdding: .minute, value: min(95, max(0, Int(point.y / hour * 4))) * 15, to: day) else { return false }
+                  let start = slot(on: day, y: point.y) else { return false }
             let duration = item.scheduleRange().map { Int($0.end.timeIntervalSince($0.start) / 60) } ?? 60
             place(item, start: start, minutes: duration)
             return true
         } isTargeted: { over in
             if over { target = day } else if target == day { target = nil }
         }
+    }
+
+    private func slot(on day: Date, y: CGFloat) -> Date? {
+        let index = min(95, max(0, Int(y / hour * 4)))
+        let time = calendar.date(bySettingHour: index / 4, minute: (index % 4) * 15, second: 0, of: day)
+        return time.flatMap { calendar.isDate($0, inSameDayAs: day) ? $0 : nil }
     }
 
     private func place(_ item: ReminderItem, start: Date, minutes: Int) {
