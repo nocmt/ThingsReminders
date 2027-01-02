@@ -198,6 +198,9 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
         )
         ekReminder.priority = draft.priority.rawValue
         ekReminder.url = draft.url
+        let defaults = UserDefaults.standard
+        let advance = defaults.integer(forKey: "entryAlert")
+        let defaultAlerts: [Int] = advance < 0 ? [] : [advance]
         Self.applySchedule(
             to: ekReminder,
             dueDate: draft.dueDate,
@@ -207,8 +210,13 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
             recurrenceRule: draft.recurrenceRule,
             previousDueDate: nil,
             previousHasDueTime: false,
-            alertMinutes: draft.alertMinutes
+            alertMinutes: draft.alertMinutes ?? defaultAlerts
         )
+        if !draft.hasDueTime, let day = draft.dueDate,
+           let hour = defaults.object(forKey: "entryAllDayHour") as? Int, (0...23).contains(hour),
+           let date = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: day) {
+            ekReminder.addAlarm(EKAlarm(absoluteDate: date))
+        }
 
         if draft.isCompleted {
             ekReminder.isCompleted = true

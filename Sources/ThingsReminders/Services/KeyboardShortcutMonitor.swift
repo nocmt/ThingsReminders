@@ -233,7 +233,7 @@ final class KeyboardShortcutMonitor {
                 return nil
             }
             guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return event }
-            let paste = TaskPaste(text, location: TaskLocation(destination: state.selectedDestination), contextDay: state.pasteContext())
+            let paste = TaskPaste(text, location: state.entryLocation, contextDay: state.pasteContext())
             if paste.rows.count > 1 { state.taskPaste = paste }
             else { Task { await state.createTasksFromClipboardText(text) } }
         default:

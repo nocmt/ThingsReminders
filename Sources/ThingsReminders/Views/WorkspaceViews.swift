@@ -82,7 +82,7 @@ struct InlineTaskEntry: View {
     @State private var isHoveringAdd = false
 
     private var location: TaskLocation {
-        chosenLocation ?? TaskLocation(destination: state.selectedDestination)
+        chosenLocation ?? state.entryLocation
     }
 
     private var entryPlaceholder: String {

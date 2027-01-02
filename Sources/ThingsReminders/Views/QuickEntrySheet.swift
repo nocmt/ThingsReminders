@@ -109,11 +109,19 @@ struct QuickEntrySheet: View {
             }
         }
 
-        _priority = State(initialValue: initialPriority)
+        _priority = State(initialValue: initialPriority == .none ? state.entryPriority : initialPriority)
         if !defaultToInbox, let tag = state.selectedTagFilter {
             _tagsInput = State(initialValue: tag)
         }
-        _selectedTarget = State(initialValue: initialTarget)
+        var target = initialTarget
+        if target == "inbox" {
+            switch state.preferredLocation {
+            case .unfiled: break
+            case .list(let name): target = "area:" + name
+            case .group(let id): target = "project:" + id
+            }
+        }
+        _selectedTarget = State(initialValue: target)
         _includeDate = State(initialValue: initialIncludeDate)
         _dueDate = State(initialValue: initialDueDate)
         _isSomeday = State(initialValue: initialSomeday)

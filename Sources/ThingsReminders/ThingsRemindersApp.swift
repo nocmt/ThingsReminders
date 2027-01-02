@@ -522,7 +522,10 @@ struct ThingsRemindersApp: App {
             AppCommands(sharedBridge: sharedBridge)
         }
         Settings {
-            AISettingsView()
+            TabView {
+                TaskDefaultsView(bridge: sharedBridge).tabItem { Label("任务", systemImage: "checkmark.circle") }
+                AISettingsView().tabItem { Label("AI 助手", systemImage: "sparkles") }
+            }.frame(width: 530, height: 540)
         }
     }
 }

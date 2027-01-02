@@ -5508,7 +5508,7 @@ public final class AppState {
 
     public func createTasksFromClipboardText(_ rawText: String, now: Date = Date(), calendar: Calendar = .current) async {
         guard authState == .fullAccess else { return }
-        let plan = TaskPaste(rawText, location: TaskLocation(destination: selectedDestination), now: now,
+        let plan = TaskPaste(rawText, location: entryLocation, now: now,
                              contextDay: pasteContext(now: now, calendar: calendar), calendar: calendar)
         await insertPaste(plan, location: plan.location, now: now, calendar: calendar)
     }
@@ -5558,7 +5558,7 @@ public final class AppState {
             let parent = row.parent.flatMap { links[$0] }
             if row.parent != nil && parent == nil { failed += 1; continue }
             var draft = ReminderDraft(title: row.title, listID: target.id, tags: tags, dueDate: dueDate,
-                                      isCompleted: row.completed, parentReminderID: parent)
+                                      priority: entryPriority, isCompleted: row.completed, parentReminderID: parent)
             if let match = row.recognition { draft.applyRecognition(match) }
             do {
                 let created = try await store.createReminder(draft)
@@ -5584,6 +5584,21 @@ public final class AppState {
     // MARK: - Mutations
 
     /// Display the unfiled pool consistently, regardless of the native default list's name.
+    public var entryLocation: TaskLocation {
+        let context = TaskLocation(destination: selectedDestination)
+        return context == .unfiled ? preferredLocation : context
+    }
+
+    public var preferredLocation: TaskLocation {
+        guard let id = UserDefaults.standard.string(forKey: "entryList"),
+              let list = list(for: id), !list.isArchived, !list.isSomeday, list.allowsContentModifications else { return .unfiled }
+        return taskLocation(for: id)
+    }
+
+    public var entryPriority: TaskPriority {
+        TaskPriority(rawValue: UserDefaults.standard.integer(forKey: "entryPriority")) ?? .none
+    }
+
     public func taskLocation(for listID: String) -> TaskLocation {
         if inboxListIDs.contains(listID) { return .unfiled }
         if let list = list(for: listID), !list.isProjectList { return .list(list.areaName) }
@@ -5644,7 +5659,7 @@ public final class AppState {
         let title = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard authState == .fullAccess, selectedDestination != .smart(.trash), !title.isEmpty else { return false }
         let destination = selectedDestination
-        var draft = ReminderDraft(title: title)
+        var draft = ReminderDraft(title: title, priority: entryPriority)
         if let tag = selectedTagFilter { draft.tags = [tag] }
         switch destination {
         case .smart(.today), .smart(.week): draft.dueDate = calendar.startOfDay(for: now)
@@ -5654,7 +5669,7 @@ public final class AppState {
         case .smart(.calendar): draft.dueDate = calendar.startOfDay(for: calendarSelectedDate)
         default: break
         }
-        guard let target = await resolveTaskLocation(location ?? TaskLocation(destination: destination)) else { return false }
+        guard let target = await resolveTaskLocation(location ?? entryLocation) else { return false }
         draft.listID = target.id
         if recognize { draft.recognizeSchedule(now: now, calendar: calendar) }
         do {
