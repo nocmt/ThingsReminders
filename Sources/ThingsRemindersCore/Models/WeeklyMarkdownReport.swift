@@ -28,6 +28,7 @@ public struct WeeklyMarkdownReport {
         public var includeTimes = false
         public var includePending = false
         public var includeCanceled = false
+        public var includeFocus = false
 
         public init(year: Int) { self.year = year }
     }
@@ -60,7 +61,7 @@ public struct WeeklyMarkdownReport {
         let project: String
     }
 
-    public init(items: [ReminderItem], lists: [ReminderList], options: Options, timeZone: TimeZone = .current) {
+    public init(items: [ReminderItem], lists: [ReminderList], options: Options, timeZone: TimeZone = .current, sessions: [FocusSession] = []) {
         var cal = Calendar(identifier: .iso8601)
         cal.timeZone = timeZone
         let names = Dictionary(lists.map { ($0.id, $0.qualifiedDisplayTitle) }, uniquingKeysWith: { a, _ in a })
@@ -94,6 +95,21 @@ public struct WeeklyMarkdownReport {
             if item.isCompleted && !item.isCanceled { completed += 1 }
             total += 1
         }
+        var focus: [Date: [String: TimeInterval]] = [:]
+        if options.includeFocus {
+            let lookup = Dictionary(items.map { ($0.id, $0.listID) }, uniquingKeysWith: { first, _ in first })
+            for session in sessions {
+                let when = session.endedAt
+                let id = session.listID ?? session.taskID.flatMap { lookup[$0] }
+                guard options.listID == nil || options.listID == id,
+                      cal.component(.year, from: when) == options.year,
+                      options.period.months.contains(cal.component(.month, from: when)),
+                      let week = cal.dateInterval(of: .weekOfYear, for: when)?.start else { continue }
+                let project = id.flatMap { names[$0] } ?? session.listTitle ?? "未分类"
+                focus[week, default: [:]][project, default: 0] += session.duration
+                if weeks[week] == nil { weeks[week] = [] }
+            }
+        }
         count = total
         completedCount = completed
         weekCount = weeks.count
@@ -108,6 +124,12 @@ public struct WeeklyMarkdownReport {
             let weekYear = cal.component(.yearForWeekOfYear, from: monday)
             let prefix = weekYear == options.year ? "" : "\(weekYear)年"
             lines += ["## \(prefix)第\(week)周计划", ""]
+            if let summary = focus[monday] {
+                let parts = summary.keys.sorted().map { project in
+                    "\(Self.plain(project)) \(Int((summary[project] ?? 0) / 60)) 分钟"
+                }
+                lines += ["**专注时间**　" + parts.joined(separator: " · "), ""]
+            }
             let entries = weeks[monday, default: []].sorted {
                 if $0.project != $1.project { return $0.project < $1.project }
                 if $0.date != $1.date { return $0.date < $1.date }

@@ -41,7 +41,7 @@ struct WeeklyExportSheet: View {
     @State private var failed = false
 
     var body: some View {
-        let report = WeeklyMarkdownReport(items: state.reminders, lists: state.lists, options: options)
+        let report = WeeklyMarkdownReport(items: state.reminders, lists: state.lists, options: options, sessions: state.focusSessions)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "square.and.arrow.up")
@@ -112,9 +112,10 @@ struct WeeklyExportSheet: View {
                 }
             }
             .padding(.top, 14)
-            Divider().padding(.vertical, 17)
+            Divider().padding(.vertical, 12)
             Text("包含内容").font(.headline).padding(.bottom, 8)
             option("备注与检查项", isOn: $options.includeNotes)
+            option("各清单专注时间", isOn: $options.includeFocus)
             option("具体时间", isOn: $options.includeTimes)
             option("已排期的待办", isOn: $options.includePending)
             option("已取消的任务", isOn: $options.includeCanceled)
@@ -161,7 +162,7 @@ struct WeeklyExportSheet: View {
                 .accessibilityHidden(true)
             Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch)
         }
-        .frame(height: 39)
+        .frame(height: 33)
     }
 
     private func yearButton(_ title: String, icon: String, delta: Int) -> some View {
