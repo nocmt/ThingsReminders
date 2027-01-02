@@ -257,6 +257,9 @@ struct TaskListView: View {
             }
             .background(ThingsTheme.canvasBackground)
 
+            if rowContext.activeSelectedIDs.count > 1 {
+                selectionBar(rowContext.activeSelectedIDs.count).padding(.bottom, state.toast == nil ? 14 : 65)
+            }
             if let toast = state.toast {
                 toastBanner(toast)
                     .padding(.bottom, 16)
@@ -270,6 +273,29 @@ struct TaskListView: View {
                 state.focusDeadlineInWhenPopover = false
             }
         }
+    }
+
+    private func selectionBar(_ count: Int) -> some View {
+        HStack(spacing: 13) {
+            Text("已选 \(count)").font(.callout.monospacedDigit())
+            Button { state.isWhenPopoverForSelectionPresented = true } label: { Image(systemName: "calendar") }.help("日期")
+            Menu {
+                ForEach(TaskPriority.allCases) { priority in
+                    Button(priority.displayName) { Task { await state.setPriorityOnSelected(priority) } }
+                }
+            } label: { Image(systemName: "flag") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("优先级")
+            Button { state.isMovePopoverForSelectionPresented = true } label: { Image(systemName: "folder") }.help("移动")
+            Button { state.isTagsPopoverForSelectionPresented = true } label: { Image(systemName: "tag") }.help("标签")
+            Menu {
+                Button("切换完成状态") { Task { await state.toggleCompleteSelected() } }
+                Button("放弃") { Task { await state.cancelSelected() } }
+                Divider()
+                Button("移到垃圾桶", role: .destructive) { Task { await state.deleteSelected() } }
+            } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            Button { state.clearSelection() } label: { Image(systemName: "xmark") }.help("取消选择")
+        }
+        .buttonStyle(.plain).font(.system(size: 15)).padding(.horizontal, 17).frame(height: 44)
+        .background(.regularMaterial, in: Capsule()).shadow(color: .black.opacity(0.12), radius: 7, y: 2)
     }
 
     private var canAcceptCanvasDrop: Bool {
