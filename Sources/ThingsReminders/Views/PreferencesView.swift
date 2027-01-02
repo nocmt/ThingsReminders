@@ -20,18 +20,21 @@ struct PreferencesView: View {
                             height: 40, icon: { $0 == .ai ? "sparkles" : "checkmark.circle" },
                             title: \.rawValue)
                 .frame(width: 276)
-            switch section {
-            case .tasks:
-                TaskDefaultsView(bridge: bridge)
-            case .ai:
-                if let binding = Binding($draft) {
-                    AISettingsView(configuration: binding)
-                } else {
-                    ProgressView().controlSize(.small)
-                        .frame(height: 336)
-                        .onAppear { draft = AIConfigurationStore.shared.load() }
+            // Keep the selector and the window stationary during tab changes and the first keychain load.
+            VStack {
+                switch section {
+                case .tasks:
+                    TaskDefaultsView(bridge: bridge)
+                case .ai:
+                    if let binding = Binding($draft) {
+                        AISettingsView(configuration: binding)
+                    } else {
+                        ProgressView().controlSize(.small)
+                            .onAppear { draft = AIConfigurationStore.shared.load() }
+                    }
                 }
             }
+            .frame(minHeight: 336, alignment: .top)
         }
         .padding(24)
         .frame(width: 520, alignment: .top)

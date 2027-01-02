@@ -38,7 +38,7 @@ struct TaskDateEditor: View {
     @State private var rangeEndTime: Date
     @State private var rangeAllDay: Bool
     @State private var chosenAlerts: [Int]?
-    @State private var pickingAlerts = false
+    @State private var pickingAlerts: Mode?
     @State private var customMinutes = 20
     @State private var hoveringRow = ""
     @State private var activeRangeField: RangeField?
@@ -125,20 +125,23 @@ struct TaskDateEditor: View {
         VStack(spacing: 14) {
             modePicker
 
-            Group {
-                if mode == .date {
-                    dateContent
-                } else {
+            // An NSPopover recenters itself when its content height changes. Reserve the
+            // calendar's height in both modes so the switch stays under the pointer.
+            ZStack(alignment: .top) {
+                dateContent
+                    .opacity(mode == .date ? 1 : 0)
+                    .disabled(mode != .date)
+                    .allowsHitTesting(mode == .date)
+                    .accessibilityHidden(mode != .date)
+                if mode == .range {
                     rangeContent
                 }
             }
-            .transition(.opacity)
 
             Divider().opacity(0.55)
 
             footer
         }
-        .animation(.easeOut(duration: 0.16), value: mode)
     }
 
     private var modePicker: some View {
@@ -168,7 +171,7 @@ struct TaskDateEditor: View {
                     onEditTime()
                 }
             }
-            if item.hasDueTime { alertRow }
+            if item.hasDueTime { alertRow(for: .date) }
             editorRow(title: "重复与截止日期", icon: "repeat", value: item.recurrenceRule?.baseDisplayName ?? "") {
                 onOpenMore()
             }
@@ -304,7 +307,7 @@ struct TaskDateEditor: View {
             }
             .padding(.horizontal, 4)
 
-            if !rangeAllDay { alertRow }
+            if !rangeAllDay { alertRow(for: .range) }
             HStack(spacing: 6) {
                 Image(systemName: rangeSchedule == nil ? "exclamationmark.circle" : "clock")
                     .font(.system(size: 12, weight: .medium))
@@ -518,10 +521,13 @@ struct TaskDateEditor: View {
         }
     }
 
-    private var alertRow: some View {
+    private func alertRow(for owner: Mode) -> some View {
         let summary = alerts.count > 1 ? "\(alerts.count) 个提醒" : alerts.first.map(alertName) ?? "无提醒"
-        return editorRow(title: "提醒", icon: "bell", value: summary) { pickingAlerts = true }
-            .popover(isPresented: $pickingAlerts) {
+        return editorRow(title: "提醒", icon: "bell", value: summary) { pickingAlerts = owner }
+            .popover(isPresented: Binding(
+                get: { pickingAlerts == owner && mode == owner },
+                set: { if !$0 && pickingAlerts == owner { pickingAlerts = nil } }
+            )) {
                 VStack(alignment: .leading, spacing: 11) {
                     Button("无提醒") { chosenAlerts = [] }.buttonStyle(.plain)
                     let options = Set([0, 5, 15, 30, 60, 120, 1440] + alerts.filter { $0 >= 0 }).sorted()
