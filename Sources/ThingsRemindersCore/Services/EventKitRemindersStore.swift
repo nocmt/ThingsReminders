@@ -647,8 +647,14 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
         let effectiveRule: RecurrenceRule? = (dueDate != nil) ? requestedRule : nil
 
         let previousStart = reminder.startDateComponents.flatMap { dateFromComponents($0) }
-        if previousHasDueTime, let oldDue = previousDueDate,
-           alertMinutes != nil || !hasDueTime || dueDate == nil {
+        let existingAlerts = reminder.alarms?.compactMap { alarm in
+            previousDueDate.flatMap { alertOffset(alarm, due: $0, start: previousStart) }
+        }.sorted() ?? []
+        let updateAlerts = previousDueDate != dueDate || previousHasDueTime != hasDueTime
+            || (previousStart ?? previousDueDate) != (startDate ?? dueDate)
+            || (alertMinutes != nil && existingAlerts != alertMinutes?.sorted())
+        if updateAlerts, previousHasDueTime, let oldDue = previousDueDate,
+           alertMinutes != nil {
             for alarm in reminder.alarms ?? [] where alertOffset(alarm, due: oldDue, start: previousStart) != nil {
                 reminder.removeAlarm(alarm)
             }
@@ -674,7 +680,7 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
                 let targets = Set((alertMinutes ?? [0]).map { minutes in
                     minutes < 0 ? dueDate : anchor.addingTimeInterval(-60 * Double(minutes))
                 })
-                for date in targets.sorted() {
+                for date in targets.sorted() where updateAlerts {
                     if !(reminder.alarms ?? []).contains(where: { matchesAbsoluteAlarm($0, date: date) }) {
                         reminder.addAlarm(EKAlarm(absoluteDate: date))
                     }

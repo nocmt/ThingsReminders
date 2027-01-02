@@ -1,3 +1,4 @@
+import EventKit
 import Foundation
 import Testing
 @testable import ThingsRemindersCore
@@ -25,6 +26,35 @@ import Testing
         #expect(report.markdown.contains("25 分钟"))
         let text = try report.updating(report.markdown)
         #expect(text.contains("25 分钟"))
+    }
+
+    @Test func rescheduleTwoAlertsAndRemove() throws {
+        let eventStore = EKEventStore()
+        let reminder = EKReminder(eventStore: eventStore)
+        let start = Calendar.current.dateInterval(of: .minute, for: Date())!.start
+        let end = start.addingTimeInterval(3600)
+        EventKitRemindersStore.applySchedule(to: reminder, dueDate: end, hasDueTime: true,
+            startDate: start, recurrence: .none, alertMinutes: [15, -1])
+        let times = reminder.alarms?.compactMap(\.absoluteDate).sorted()
+        #expect(times == [start.addingTimeInterval(-900), end])
+        EventKitRemindersStore.applySchedule(to: reminder, dueDate: end, hasDueTime: true,
+            startDate: start, recurrence: .none, previousDueDate: end, previousHasDueTime: true, alertMinutes: [])
+        #expect(reminder.alarms?.isEmpty ?? true)
+    }
+
+    @Test func singleOccurrenceAndUndo() async throws {
+        let store = MockRemindersStore()
+        store.lists = [ReminderList(id: "inbox", title: "默认", isDefault: true)]
+        let today = Calendar.current.startOfDay(for: Date())
+        let source = ReminderItem(id: "r", listID: "inbox", title: "周会", dueDate: today, recurrenceRule: .weekly)
+        store.reminders = [source]
+        let state = AppState(store: store)
+        await state.bootstrap()
+        await state.advanceOccurrence(id: "r", movingCurrentTo: .day(today.addingTimeInterval(86400)))
+        #expect(store.reminders.count == 2)
+        #expect(state.reminder(for: "r")?.dueDate == Calendar.current.date(byAdding: .day, value: 7, to: today))
+        await state.undo()
+        #expect(store.reminders == [source])
     }
 
     @Test func linkAndRevision() async throws {
