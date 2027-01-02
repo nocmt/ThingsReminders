@@ -3,12 +3,7 @@ import SwiftUI
 import ThingsRemindersCore
 
 enum ThingsTheme {
-    /// Adaptive accent blue informed by Things 3 Asset Catalog observation:
-    /// Light sRGB (0.314, 0.612, 1.0) / Dark sRGB (0.361, 0.647, 1.0).
-    static let accentBlue = adaptiveColor(
-        light: NSColor(srgbRed: 0.314, green: 0.612, blue: 1.0, alpha: 1.0),
-        dark: NSColor(srgbRed: 0.361, green: 0.647, blue: 1.0, alpha: 1.0)
-    )
+    static let accentBlue = Color(hex: "#4C74F5")
 
     static let canvasBackground = adaptiveColor(
         light: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0),

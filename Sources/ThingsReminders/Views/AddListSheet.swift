@@ -39,7 +39,7 @@ struct AddListSheet: View {
                                       autoFocus: true, onSubmit: save, onCancel: { if !saving { dismiss() } })
                 }
                 .padding(.horizontal, 12).frame(height: 42)
-                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color(hex: "#4C74F5"), lineWidth: 1.2))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(ThingsTheme.accentBlue, lineWidth: 1.2))
                 Text(parentName == nil ? "清单颜色" : "分组颜色").foregroundStyle(.secondary).padding(.top, 23)
                 HStack {
                     ForEach(palette, id: \.self) { hex in
@@ -126,7 +126,7 @@ struct AddListSheet: View {
         .background(ThingsTheme.cardBackground, in: RoundedRectangle(cornerRadius: 14))
         .padding(25)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(hex: "#4C74F5").opacity(0.055))
+        .background(ThingsTheme.accentBlue.opacity(0.055))
         .accessibilityHidden(true)
     }
 

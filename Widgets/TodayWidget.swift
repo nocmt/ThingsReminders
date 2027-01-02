@@ -118,6 +118,7 @@ private struct WidgetTaskRow: View {
 }
 
 struct TodayCard: View {
+    private static let accent = Color(.sRGB, red: 76 / 255, green: 116 / 255, blue: 245 / 255)
     let entry: TodayEntry
     let family: WidgetFamily
     private var compact: Bool { family == .systemSmall }
@@ -139,9 +140,9 @@ struct TodayCard: View {
                 Link(destination: URL(string: "thingsreminders://add")!) {
                     Image(systemName: "plus")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Self.accent)
                         .frame(width: 22, height: 22)
-                        .background(.blue.opacity(0.12), in: Circle())
+                        .background(Self.accent.opacity(0.12), in: Circle())
                 }.buttonStyle(.plain).accessibilityLabel("添加任务")
             }
             if let data = entry.snapshot {

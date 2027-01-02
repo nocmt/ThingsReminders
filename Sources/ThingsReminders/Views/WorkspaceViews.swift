@@ -63,7 +63,7 @@ struct WorkspaceRail: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 21, weight: .medium))
-                .foregroundStyle(active ? Color(hex: "#4C74F5") : Color.secondary)
+                .foregroundStyle(active ? ThingsTheme.accentBlue : Color.secondary)
                 .frame(width: 42, height: 42)
                 .background(hovered == title ? Color.secondary.opacity(0.11) : .clear,
                             in: RoundedRectangle(cornerRadius: 9))

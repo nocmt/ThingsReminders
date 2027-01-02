@@ -46,7 +46,7 @@ struct WeeklyExportSheet: View {
             HStack(spacing: 10) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(ThingsTheme.accentBlue)
                 Text("按周导出 Markdown").font(.system(size: 19, weight: .semibold))
                 Spacer()
                 Text("\(report.weekCount) 周 · \(report.count) 项任务 · 已完成 \(report.completedCount) 项")

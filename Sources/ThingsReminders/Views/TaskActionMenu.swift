@@ -385,7 +385,7 @@ struct TaskActionMenu: View {
             HStack(spacing: 3) {
                 ForEach(MatrixSection.order) { p in
                     tile(p.displayName, p == .none ? "flag" : "flag.fill",
-                         tint: p == .high ? ThingsTheme.overdueRed : p == .medium ? .orange : p == .low ? .blue : .secondary,
+                         tint: p == .high ? ThingsTheme.overdueRed : p == .medium ? .orange : p == .low ? ThingsTheme.accentBlue : .secondary,
                          selected: item.priority == p) {
                         close()
                         Task { await state.setPriorityOnSelected(p) }

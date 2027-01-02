@@ -6,7 +6,7 @@ struct AchievementsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rules = false
     @State private var detail: AchievementSummary.Medal?
-    private let colors: [Color] = [.orange, .blue, .teal]
+    private let colors: [Color] = [.orange, ThingsTheme.accentBlue, .teal]
 
     var body: some View {
         TimelineView(.everyMinute) { time in
@@ -45,7 +45,7 @@ struct AchievementsView: View {
                     Spacer()
                     Image(systemName: "trophy.fill").font(.system(size: 86)).opacity(0.15)
                 }.foregroundStyle(.white).padding(24)
-                .background(LinearGradient(colors: [Color.indigo, Color.blue], startPoint: .topLeading, endPoint: .bottomTrailing),
+                .background(LinearGradient(colors: [Color.indigo, ThingsTheme.accentBlue], startPoint: .topLeading, endPoint: .bottomTrailing),
                             in: RoundedRectangle(cornerRadius: 18))
                 HStack {
                     Text("我的勋章").font(.headline)

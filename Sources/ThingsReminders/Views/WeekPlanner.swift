@@ -32,7 +32,7 @@ struct WeekPlanner: View {
                         Color.clear.frame(width: 46)
                         ForEach(days, id: \.self) { day in
                             Text(day.formatted(.dateTime.weekday().day().locale(Locale(identifier: "zh_CN"))))
-                                .font(.callout.weight(.medium)).foregroundStyle(calendar.isDateInToday(day) ? Color.accentColor : Color.secondary)
+                                .font(.callout.weight(.medium)).foregroundStyle(calendar.isDateInToday(day) ? ThingsTheme.accentBlue : Color.secondary)
                                 .frame(maxWidth: .infinity)
                         }
                     }.frame(height: 42)
@@ -61,7 +61,7 @@ struct WeekPlanner: View {
                 ForEach(0..<24, id: \.self) { _ in
                     Divider().frame(height: hour, alignment: .top)
                 }
-            }.background(target == day ? Color.accentColor.opacity(0.08) : .clear)
+            }.background(target == day ? ThingsTheme.accentBlue.opacity(0.08) : .clear)
             Divider().frame(height: hour * 24)
             ForEach(items) { item in
                 if let end = item.dueDate {
@@ -75,7 +75,7 @@ struct WeekPlanner: View {
                         Text(item.title).lineLimit(2).padding(.horizontal, 6).padding(.top, 3).font(.system(size: 12, weight: .medium))
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .draggable(DragPayload.tasks([item.id]).encoded)
-                        Capsule().fill(Color.accentColor).frame(width: 22, height: 3)
+                        Capsule().fill(ThingsTheme.accentBlue).frame(width: 22, height: 3)
                             .frame(maxWidth: .infinity, minHeight: 15, maxHeight: 15).contentShape(Rectangle())
                             .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { value in
                                 resizingID = item.id
@@ -87,7 +87,7 @@ struct WeekPlanner: View {
                             })
                     }
                     .frame(height: max(26, min(hour * 24 - top, CGFloat(minutes - beforeDay) / 60 * hour)))
-                    .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
+                    .background(ThingsTheme.accentBlue.opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
                     .padding(.horizontal, 2).offset(y: top)
                     .help("\(item.title) · \(minutes) 分钟")
                     .contextMenu {

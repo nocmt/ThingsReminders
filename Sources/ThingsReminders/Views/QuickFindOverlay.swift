@@ -12,7 +12,7 @@ struct QuickFindOverlay: View {
     @State private var selected: Int?
     @State private var scrollToken = UUID()
     @State private var focusToken = UUID()
-    private let blue = Color(hex: "#4C74F5")
+    private let blue = ThingsTheme.accentBlue
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -269,7 +269,7 @@ struct QuickFindOverlay: View {
 private struct SearchIllustration: View {
     var body: some View {
         Canvas { context, _ in
-            let blue = Color(hex: "#4C74F5")
+            let blue = ThingsTheme.accentBlue
             let ink = Color(hex: "#203665")
             var backdrop = Path()
             backdrop.move(to: CGPoint(x: 12, y: 73))
