@@ -121,6 +121,12 @@ struct MainSplitView: View {
         } message: { req in
             Text("将把「\(req.sourceTitle)」中的 \(req.taskCount) 项任务移动到「\(req.targetTitle)」，并删除原清单「\(req.sourceTitle)」。")
         }
+        .task(id: state.focusIsRunning || state.breakUntil != nil) {
+            while !Task.isCancelled && (state.focusIsRunning || state.breakUntil != nil) {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                state.tickFocus()
+            }
+        }
         .task {
             await state.bootstrap()
         }

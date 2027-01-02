@@ -3,6 +3,11 @@ import ThingsRemindersCore
 
 struct FocusPageView: View {
     @Bindable var state: AppState
+    @State private var showingCycle = false
+    @AppStorage("focusShortBreak") private var shortBreak = 5
+    @AppStorage("focusLongBreak") private var longBreak = 15
+    @AppStorage("focusAutoContinue") private var autoContinue = false
+    @AppStorage("focusCycle") private var cycle = 4
     @State private var statsPeriod = 0
     @State private var byList = false
     @State private var statsOffset = 0
@@ -41,18 +46,6 @@ struct FocusPageView: View {
                 state.setFocusTask(id: selected)
             }
         }
-        .task(id: state.focusIsRunning) {
-            guard state.focusIsRunning else { return }
-            while state.focusIsRunning && !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, state.focusIsRunning else { return }
-                if state.focusMode == .pomodoro,
-                   state.focusElapsed() >= state.focusTargetDuration {
-                    state.finishFocus(completed: true)
-                    return
-                }
-            }
-        }
         .alert(
             "本次专注不会记录",
             isPresented: Binding(
@@ -74,9 +67,20 @@ struct FocusPageView: View {
                 Text("番茄专注")
                     .font(.system(size: 23, weight: .bold))
                 Spacer()
+                Button { showingCycle.toggle() } label: { Image(systemName: "slider.horizontal.3") }
+                    .buttonStyle(.plain).help("休息与连续专注")
+                    .popover(isPresented: $showingCycle) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text("休息与连续专注").font(.headline)
+                            Stepper("短休息 \(shortBreak) 分钟", value: $shortBreak, in: 1...30)
+                            Stepper("长休息 \(longBreak) 分钟", value: $longBreak, in: 1...60)
+                            Stepper("每 \(cycle) 个番茄长休息", value: $cycle, in: 2...12)
+                            Toggle("休息后自动开始下一轮", isOn: $autoContinue)
+                        }.padding(18).frame(width: 260)
+                    }
                 FocusModeSwitcher(
                     selection: modeBinding,
-                    isEnabled: state.focusTaskID == nil && !state.focusIsRunning
+                    isEnabled: state.focusSessionStartedAt == nil && state.breakUntil == nil
                 )
             }
             .padding(.horizontal, 28)
@@ -84,6 +88,22 @@ struct FocusPageView: View {
 
             Spacer(minLength: 12)
 
+            if let until = state.breakUntil {
+                Text(state.completedInCycle == 0 ? "长休息" : "短休息").font(.title3)
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    Text(Self.formatDuration(max(0, until.timeIntervalSince(tick.date))))
+                        .font(.system(size: 50, weight: .semibold).monospacedDigit())
+                        .frame(width: 278, height: 278)
+                        .overlay(Circle().stroke(Color.mint.opacity(0.6), lineWidth: 9))
+                }.padding(.vertical, 30)
+                Button {
+                    let id = state.nextFocusTaskID
+                    state.skipBreak()
+                    if let id { state.setFocusTask(id: id) }
+                } label: {
+                    Text("跳过休息").frame(width: 150, height: 42)
+                }.buttonStyle(FocusOutlineButtonStyle())
+            } else {
             taskSelector
                 .padding(.bottom, 20)
 
@@ -95,6 +115,7 @@ struct FocusPageView: View {
             controls
                 .padding(.top, 28)
 
+            }
             Spacer(minLength: 28)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -104,7 +125,7 @@ struct FocusPageView: View {
         Binding(
             get: { state.focusMode },
             set: { newValue in
-                guard state.focusTaskID == nil, !state.focusIsRunning else { return }
+                guard state.focusSessionStartedAt == nil, state.breakUntil == nil else { return }
                 isDurationEditorPresented = false
                 state.focusMode = newValue
             }
@@ -143,7 +164,7 @@ struct FocusPageView: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .disabled(state.focusTaskID != nil)
+        .disabled(state.focusSessionStartedAt != nil)
         .help(state.focusTaskID == nil ? "选择要专注的任务" : "当前专注任务")
     }
 
@@ -229,9 +250,9 @@ struct FocusPageView: View {
 
     @ViewBuilder
     private var controls: some View {
-        if state.focusTaskID == nil {
+        if state.focusSessionStartedAt == nil {
             Button {
-                guard let task = availableTasks.first else { return }
+                guard let task = availableTasks.first(where: { $0.id == state.focusTaskID }) ?? availableTasks.first else { return }
                 state.setFocusTask(id: task.id)
                 state.startFocus(taskID: task.id, mode: state.focusMode)
             } label: {

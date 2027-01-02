@@ -313,6 +313,42 @@ public final class AppState {
     public var focusStartedAt: Date?
     public var focusAccumulated: TimeInterval = 0
     public var focusIsRunning = false
+    public var breakUntil: Date?
+    public var breakMinutes = 0
+    public var completedInCycle = 0
+    public var nextFocusTaskID: String?
+
+    public func skipBreak() {
+        breakUntil = nil
+        breakMinutes = 0
+        nextFocusTaskID = nil
+    }
+
+    public func tickFocus(now: Date = Date()) {
+        if let until = breakUntil, now >= until {
+            let taskID = nextFocusTaskID
+            skipBreak()
+            if UserDefaults.standard.bool(forKey: "focusAutoContinue"), let taskID,
+               let item = reminder(for: taskID), !item.isCompleted {
+                startFocus(taskID: taskID, mode: .pomodoro, now: now)
+            } else if let taskID, reminder(for: taskID)?.isCompleted == false {
+                setFocusTask(id: taskID)
+            }
+        }
+        guard focusIsRunning, focusMode == .pomodoro, focusElapsed(at: now) >= focusTargetDuration else { return }
+        let end = now.addingTimeInterval(focusTargetDuration - focusElapsed(at: now))
+        let previous = focusTaskID
+        finishFocus(now: end, completed: true)
+        guard let previous, focusTargetDuration >= Self.minimumRecordedFocusDuration else { return }
+        let defaults = UserDefaults.standard
+        let cycle = max(1, defaults.object(forKey: "focusCycle") as? Int ?? 4)
+        completedInCycle = (completedInCycle + 1) % cycle
+        let long = completedInCycle == 0
+        let value = defaults.object(forKey: long ? "focusLongBreak" : "focusShortBreak") as? Int
+        breakMinutes = max(1, value ?? (long ? 15 : 5))
+        breakUntil = end.addingTimeInterval(Double(breakMinutes * 60))
+        nextFocusTaskID = previous
+    }
     public var focusSessions: [FocusSession] = []
     public var showsShortFocusWarning = false
     public var checklistAddTrigger: UUID?
@@ -2467,6 +2503,7 @@ public final class AppState {
     public static let minimumRecordedFocusDuration: TimeInterval = 5 * 60
 
     public func startFocus(taskID: String, mode: FocusTimerMode, now: Date = Date()) {
+        skipBreak()
         if focusSessionStartedAt != nil || focusIsRunning {
             finishFocus(now: now)
         }
