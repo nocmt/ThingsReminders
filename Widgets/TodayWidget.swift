@@ -69,49 +69,88 @@ struct CompleteTask: AppIntent {
     }
 }
 
+private struct WidgetTaskRow: View {
+    let task: WidgetSnapshot.Row
+    let overdue: Bool
+    let compact: Bool
+    let canComplete: Bool
+
+    private var checkbox: some View {
+        RoundedRectangle(cornerRadius: 4, style: .continuous)
+            .strokeBorder(Color.primary.opacity(canComplete ? 0.48 : 0.31), lineWidth: 1.5)
+            .frame(width: 15, height: 15)
+            .frame(width: 22, height: 22)
+            .contentShape(Rectangle())
+    }
+
+    var body: some View {
+        HStack(spacing: compact ? 3 : 5) {
+            if canComplete {
+                Button(intent: CompleteTask(identifier: task.id)) { checkbox }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("完成 \(task.title)")
+            } else {
+                checkbox.accessibilityHidden(true)
+            }
+
+            Link(destination: URL(string: task.link) ?? URL(string: "thingsreminders://today")!) {
+                HStack(spacing: 4) {
+                    Text(task.title)
+                        .font(.system(size: compact ? 12 : 13, weight: .medium))
+                        .foregroundStyle(Color.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if overdue {
+                        Text("逾期").foregroundStyle(.red).fixedSize()
+                    } else if task.timed {
+                        Text(task.date, style: .time)
+                            .monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                    }
+                }
+                .font(.caption)
+                .lineLimit(1)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .tint(.primary)
+        }
+        .privacySensitive()
+    }
+}
+
 struct TodayCard: View {
     let entry: TodayEntry
     let family: WidgetFamily
-    var compact: Bool { family == .systemSmall }
-    var limit: Int { family == .systemLarge ? 8 : 3 }
+    private var compact: Bool { family == .systemSmall }
+    private var limit: Int { family == .systemLarge ? 8 : 3 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 Text("今天").font(.headline.bold())
                 if let data = entry.snapshot {
-                    Text("\(data.pending)").font(.headline.monospacedDigit()).foregroundStyle(.blue)
+                    Text("\(data.pending)")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 19, minHeight: 18)
+                        .background(.primary.opacity(0.07), in: Capsule())
                 }
                 Spacer(minLength: 0)
                 Link(destination: URL(string: "thingsreminders://add")!) {
-                    Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(.blue)
-                }.accessibilityLabel("添加任务")
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.blue)
+                        .frame(width: 22, height: 22)
+                        .background(.blue.opacity(0.12), in: Circle())
+                }.buttonStyle(.plain).accessibilityLabel("添加任务")
             }
             if let data = entry.snapshot {
                 if data.tasks.isEmpty {
                     Spacer()
                     Label(data.pending == 0 ? "今天已清空" : "打开清单查看更多", systemImage: "checkmark.circle")
                         .font(.callout).foregroundStyle(.secondary)
-                }
-                ForEach(data.tasks.prefix(limit)) { task in
-                    HStack(spacing: 6) {
-                        if task.writable && EKEventStore.authorizationStatus(for: .reminder) == .fullAccess {
-                            Button(intent: CompleteTask(identifier: task.id)) {
-                                Image(systemName: "circle").font(.body).foregroundStyle(.secondary)
-                            }.buttonStyle(.plain).accessibilityLabel("完成 \(task.title)")
-                        }
-                        Link(destination: URL(string: task.link) ?? URL(string: "thingsreminders://today")!) {
-                            HStack(spacing: 5) {
-                                Text(task.title).foregroundStyle(Color.primary).lineLimit(1).font(.system(size: 13, weight: .medium))
-                                Spacer(minLength: 0)
-                                if task.date < Calendar.current.startOfDay(for: entry.date) {
-                                    Text("逾期").font(.caption2).foregroundStyle(.red)
-                                } else if task.timed {
-                                    Text(task.date, style: .time).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                                }
-                            }.contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                    }.privacySensitive().frame(maxHeight: family == .systemLarge ? 30 : 21)
+                } else {
+                    taskList(data)
                 }
                 Spacer(minLength: 0)
                 if !compact {
@@ -120,10 +159,11 @@ struct TodayCard: View {
                         Spacer()
                         Link(destination: URL(string: "thingsreminders://focus")!) {
                             Label("专注 \(data.focusMinutes) 分钟", systemImage: "timer")
-                        }
+                        }.buttonStyle(.plain).tint(.secondary)
                     }.font(.caption).foregroundStyle(.secondary)
                 } else if data.pending > limit {
-                    Text("还有 \(data.pending - limit) 项").font(.caption2).foregroundStyle(.secondary)
+                    Text("还有 \(data.pending - limit) 项").font(.caption).foregroundStyle(.secondary)
+                        .padding(.leading, 25)
                 }
             } else {
                 Spacer()
@@ -132,13 +172,35 @@ struct TodayCard: View {
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+
+    private func taskList(_ data: WidgetSnapshot) -> some View {
+        let tasks = data.tasks.prefix(limit)
+        let authorized = EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
+        let start = Calendar.current.startOfDay(for: entry.date)
+        return VStack(spacing: 0) {
+            ForEach(tasks) { task in
+                WidgetTaskRow(task: task, overdue: task.date < start, compact: compact,
+                              canComplete: task.writable && authorized)
+                    .frame(minHeight: 22, maxHeight: family == .systemLarge ? 33 : 28)
+                    .overlay(alignment: .bottom) {
+                        if !compact && task.id != tasks.last?.id {
+                            Divider().opacity(0.5).padding(.leading, 27)
+                        }
+                    }
+            }
+        }
+    }
 }
 
 struct FocusCard: View {
     let entry: TodayEntry
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("今日专注", systemImage: "timer").font(.headline).foregroundStyle(.indigo)
+            Label {
+                Text("今日专注").font(.headline.bold()).foregroundStyle(Color.primary)
+            } icon: {
+                Image(systemName: "timer").foregroundStyle(.indigo)
+            }
             Spacer()
             if let data = entry.snapshot {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -147,7 +209,7 @@ struct FocusCard: View {
                 }
                 Text("\(data.pomodoros) 个番茄").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Label("打开专注", systemImage: "arrow.up.right").font(.caption).foregroundStyle(.indigo)
+                Label("打开专注", systemImage: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("打开应用查看专注").font(.callout)
             }
