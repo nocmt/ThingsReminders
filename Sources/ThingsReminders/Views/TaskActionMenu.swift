@@ -257,6 +257,11 @@ struct TaskActionMenu: View {
                 NSPasteboard.general.setString(item.title, forType: .string)
                 close()
             }
+            action("复制任务链接", "link") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(item.taskLink, forType: .string)
+                close()
+            }
             action("转换为分组", "folder.badge.plus") { close(); Task { await state.convertSelectedToProject() } }
         }
     }

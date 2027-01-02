@@ -14,7 +14,7 @@ public struct DetectedNoteLink: Equatable, Hashable, Sendable {
 
 public enum NotesLinkDetector {
     private static let markdownLinkRegex = try! NSRegularExpression(
-        pattern: #"\[([^\]\n]+)\]\(((?:https?://|mailto:)[^\s\)\n]+)\)"#,
+        pattern: #"\[([^\]\n]+)\]\(((?:https?://|thingsreminders://task/|mailto:)[^\s\)\n]+)\)"#,
         options: [.caseInsensitive]
     )
 
@@ -28,7 +28,7 @@ public enum NotesLinkDetector {
             .unicodeScalars
     )
 
-    private static let allowedSchemes: Set<String> = ["http", "https", "mailto"]
+    private static let allowedSchemes: Set<String> = ["http", "https", "mailto", "thingsreminders"]
 
     public static func detectLinks(in text: String) -> [DetectedNoteLink] {
         guard !text.isEmpty else { return [] }
@@ -51,6 +51,14 @@ public enum NotesLinkDetector {
                 continue
             }
             results.append(DetectedNoteLink(range: match.range, url: url, displayText: label))
+            coveredRanges.append(match.range)
+        }
+
+        let taskLinks = try! NSRegularExpression(pattern: #"thingsreminders://task/[a-zA-Z0-9_-]+"#)
+        for match in taskLinks.matches(in: text, range: fullRange) {
+            guard !coveredRanges.contains(where: { NSIntersectionRange($0, match.range).length > 0 }),
+                  let url = URL(string: nsText.substring(with: match.range)) else { continue }
+            results.append(DetectedNoteLink(range: match.range, url: url, displayText: url.absoluteString))
             coveredRanges.append(match.range)
         }
 
@@ -149,5 +157,15 @@ public enum NotesLinkDetector {
         }
 
         return NSRange(location: range.location, length: trimmedLength)
+    }
+}
+
+extension ReminderItem {
+    public var taskLink: String {
+        let value = Data(stableLinkID.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        return "thingsreminders://task/" + value
     }
 }

@@ -3616,6 +3616,16 @@ public final class AppState {
         )
     }
 
+    public func openTaskLink(_ url: URL) async {
+        guard url.scheme == "thingsreminders", url.host == "task" else { return }
+        if reminders.isEmpty { await refresh() }
+        guard let item = reminders.first(where: { $0.taskLink == url.absoluteString }) else {
+            errorMessage = "未找到关联任务，请检查任务是否已同步或已删除。"
+            return
+        }
+        openTask(item)
+    }
+
     public func openTask(_ item: ReminderItem) {
         activateQuickFindMatch(reminderMatch(item))
     }

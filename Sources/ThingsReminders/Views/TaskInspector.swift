@@ -850,6 +850,7 @@ struct TaskContentActions: View {
                 }
                 action("创建副本", "square.on.square") { Task { await state.duplicateSelected() } }
             }
+            action("复制任务链接", "link") { copy(item.taskLink) }
             action("复制任务标题", "doc.on.doc") { copy(item.title) }
             if let url = item.url {
                 action("复制链接", "link") { copy(url.absoluteString) }

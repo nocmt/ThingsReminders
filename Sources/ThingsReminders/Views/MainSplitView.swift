@@ -62,6 +62,9 @@ struct MainSplitView: View {
         .animation(.easeOut(duration: 0.14), value: state.isQuickFindPresented)
         .animation(.easeOut(duration: 0.14), value: state.isWeeklyExportPresented)
         .navigationTitle(state.windowTitle)
+        .onOpenURL { url in
+            Task { await state.openTaskLink(url) }
+        }
         .focusedSceneValue(\.activeAppState, state)
         .background(ShortcutWindowHost(state: state))
         .sheet(item: $state.taskPaste) { plan in
