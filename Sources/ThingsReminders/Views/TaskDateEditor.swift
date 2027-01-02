@@ -37,6 +37,9 @@ struct TaskDateEditor: View {
     @State private var rangeEndDate: Date
     @State private var rangeEndTime: Date
     @State private var rangeAllDay: Bool
+    @State private var chosenAlerts: [Int]?
+    @State private var pickingAlerts = false
+    @State private var customMinutes = 20
     @State private var hoveringRow = ""
     @State private var activeRangeField: RangeField?
 
@@ -184,6 +187,7 @@ struct TaskDateEditor: View {
                     onEditTime()
                 }
             }
+            if item.hasDueTime { alertRow }
             editorRow(title: "重复与截止日期", icon: "repeat", value: item.recurrenceRule?.baseDisplayName ?? "") {
                 onOpenMore()
             }
@@ -319,6 +323,7 @@ struct TaskDateEditor: View {
             }
             .padding(.horizontal, 4)
 
+            if !rangeAllDay { alertRow }
             HStack(spacing: 6) {
                 Image(systemName: rangeSchedule == nil ? "exclamationmark.circle" : "clock")
                     .font(.system(size: 12, weight: .medium))
@@ -520,12 +525,47 @@ struct TaskDateEditor: View {
                                             calendar: calendar)
     }
 
-    private func apply() {
-        if mode == .date {
-            onApply(.day(selectedDate))
-        } else if let rangeSchedule {
-            onApply(rangeSchedule)
+    private var alerts: [Int] { chosenAlerts ?? item.alertMinutes ?? [0] }
+
+    private func alertName(_ minutes: Int) -> String {
+        switch minutes {
+        case -1: return "结束时"
+        case 0: return mode == .range ? "开始时" : "准时"
+        case 1440: return "提前 1 天"
+        case 60, 120: return "提前 \(minutes / 60) 小时"
+        default: return "提前 \(minutes) 分钟"
         }
+    }
+
+    private var alertRow: some View {
+        let summary = alerts.count > 1 ? "\(alerts.count) 个提醒" : alerts.first.map(alertName) ?? "无提醒"
+        return editorRow(title: "提醒", icon: "bell", value: summary) { pickingAlerts = true }
+            .popover(isPresented: $pickingAlerts) {
+                VStack(alignment: .leading, spacing: 11) {
+                    Button("无提醒") { chosenAlerts = [] }.buttonStyle(.plain)
+                    let options = Set([0, 5, 15, 30, 60, 120, 1440] + alerts.filter { $0 >= 0 }).sorted()
+                    ForEach(options + (mode == .range ? [-1] : []), id: \.self) { value in
+                        Toggle(alertName(value), isOn: Binding(get: { alerts.contains(value) }, set: { enabled in
+                            chosenAlerts = enabled ? (alerts + [value]).sorted() : alerts.filter { $0 != value }
+                        }))
+                    }
+                    Divider()
+                    HStack {
+                        Text("提前")
+                        TextField("分钟", value: $customMinutes, format: .number.grouping(.never)).frame(width: 60)
+                        Text("分钟")
+                        Button("添加") {
+                            chosenAlerts = Set(alerts + [customMinutes]).sorted()
+                        }.disabled(!(1...10080).contains(customMinutes))
+                    }
+                }.padding(16)
+            }
+    }
+
+    private func apply() {
+        let schedule: QuickSchedule? = mode == .date ? .day(selectedDate) : rangeSchedule
+        guard let schedule else { return }
+        onApply(chosenAlerts.map { .alerts(schedule, $0) } ?? schedule)
     }
 
     private static func date(on day: Date, hour: Int, minute: Int, calendar: Calendar) -> Date {

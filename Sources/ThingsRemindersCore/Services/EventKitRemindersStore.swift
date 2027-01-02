@@ -206,7 +206,8 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
             recurrence: draft.recurrence,
             recurrenceRule: draft.recurrenceRule,
             previousDueDate: nil,
-            previousHasDueTime: false
+            previousHasDueTime: false,
+            alertMinutes: draft.alertMinutes
         )
 
         if draft.isCompleted {
@@ -278,7 +279,8 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
                 recurrence: item.recurrence,
                 recurrenceRule: item.recurrenceRule,
                 previousDueDate: previousDue.dueDate,
-                previousHasDueTime: previousDue.hasDueTime
+                previousHasDueTime: previousDue.hasDueTime,
+                alertMinutes: item.alertMinutes
             )
         }
 
@@ -573,7 +575,7 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
 
         let recurrenceRule = convertRecurrenceRule(from: reminder.recurrenceRules?.first)
 
-        return ReminderItem(
+        var item = ReminderItem(
             id: reminder.calendarItemIdentifier,
             externalID: reminder.calendarItemExternalIdentifier ?? reminder.calendarItemIdentifier,
             parentReminderID: parsedNotes.parentReminderID,
@@ -593,6 +595,21 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
             recurrenceRule: recurrenceRule,
             url: reminder.url
         )
+        if dueInfo.hasDueTime, let due = dueInfo.dueDate {
+            item.alertMinutes = reminder.alarms?.compactMap {
+                alertOffset($0, due: due, start: startDate)
+            }.sorted() ?? []
+        }
+        return item
+    }
+
+    private static func alertOffset(_ alarm: EKAlarm, due: Date, start: Date?) -> Int? {
+        guard alarm.structuredLocation == nil, let date = alarm.absoluteDate else { return nil }
+        let anchor = min(start ?? due, due)
+        if anchor < due && abs(date.timeIntervalSince(due)) < 1 { return -1 }
+        let minutes = anchor.timeIntervalSince(date) / 60
+        guard (0...10080).contains(minutes), abs(minutes.rounded() - minutes) < 0.001 else { return nil }
+        return Int(minutes.rounded())
     }
 
     internal static func applySchedule(
@@ -603,12 +620,21 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
         recurrence: RecurrenceFrequency,
         recurrenceRule: RecurrenceRule? = nil,
         previousDueDate: Date? = nil,
-        previousHasDueTime: Bool = false
+        previousHasDueTime: Bool = false,
+        alertMinutes: [Int]? = nil
     ) {
         let greg = gregorianCalendar()
         let requestedRule = recurrenceRule.flatMap { $0.isEffectivelyNone ? nil : $0 }
             ?? (recurrence == .none ? nil : RecurrenceRule(frequency: recurrence, calendar: greg))
         let effectiveRule: RecurrenceRule? = (dueDate != nil) ? requestedRule : nil
+
+        let previousStart = reminder.startDateComponents.flatMap { dateFromComponents($0) }
+        if previousHasDueTime, let oldDue = previousDueDate,
+           alertMinutes != nil || !hasDueTime || dueDate == nil {
+            for alarm in reminder.alarms ?? [] where alertOffset(alarm, due: oldDue, start: previousStart) != nil {
+                reminder.removeAlarm(alarm)
+            }
+        }
 
         func matchesAbsoluteAlarm(_ alarm: EKAlarm, date: Date?) -> Bool {
             guard let date,
@@ -626,17 +652,19 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
                 comps.timeZone = TimeZone.current
                 reminder.dueDateComponents = comps
 
-                // Replace only an absolute alarm tied to the previous dueDate; preserve all unrelated alarms.
-                var hasMatchingTargetAlarm = false
-                for alarm in reminder.alarms ?? [] {
-                    if matchesAbsoluteAlarm(alarm, date: dueDate) {
-                        hasMatchingTargetAlarm = true
-                    } else if previousHasDueTime && matchesAbsoluteAlarm(alarm, date: previousDueDate) {
-                        reminder.removeAlarm(alarm)
+                let anchor = min(startDate ?? dueDate, dueDate)
+                let targets = Set((alertMinutes ?? [0]).map { minutes in
+                    minutes < 0 ? dueDate : anchor.addingTimeInterval(-60 * Double(minutes))
+                })
+                for date in targets.sorted() {
+                    if !(reminder.alarms ?? []).contains(where: { matchesAbsoluteAlarm($0, date: date) }) {
+                        reminder.addAlarm(EKAlarm(absoluteDate: date))
                     }
                 }
-                if !hasMatchingTargetAlarm {
-                    reminder.addAlarm(EKAlarm(absoluteDate: dueDate))
+                if alertMinutes == nil && previousHasDueTime && !targets.contains(previousDueDate ?? dueDate) {
+                    for alarm in reminder.alarms ?? [] where matchesAbsoluteAlarm(alarm, date: previousDueDate) {
+                        reminder.removeAlarm(alarm)
+                    }
                 }
             } else {
                 var comps = greg.dateComponents([.year, .month, .day], from: dueDate)

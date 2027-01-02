@@ -234,6 +234,8 @@ public struct ReminderItem: Identifiable, Hashable, Sendable {
     public var checklist: [ChecklistItem]
     public var tags: [String]
     public var dueDate: Date?
+    /// Minutes before start. -1 means end of a timed range. nil uses the system default.
+    public var alertMinutes: [Int]? = nil
     public var hasDueTime: Bool
     public var startDate: Date?
     public var deadlineDate: Date?

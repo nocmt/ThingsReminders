@@ -6073,7 +6073,7 @@ public final class AppState {
                 }
             case let (nil, target?):
                 // Recreate deleted reminder (or re-create for redo of create).
-                let draft = ReminderDraft(
+                var draft = ReminderDraft(
                     title: target.title,
                     listID: target.listID,
                     notesBody: target.notesBody,
@@ -6089,6 +6089,7 @@ public final class AppState {
                     parentReminderID: target.parentReminderID
                 )
                 do {
+                    draft.alertMinutes = target.alertMinutes
                     var created = try await store.createReminder(draft)
                     if target.isCompleted {
                         created.isCompleted = true
