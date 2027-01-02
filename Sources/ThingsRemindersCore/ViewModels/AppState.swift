@@ -276,6 +276,8 @@ public final class AppState {
     public var calendarSelectedDate: Date = Calendar.current.startOfDay(for: Date())
 
     public var taskPaste: TaskPaste?
+    public var showAchievements = false
+    public var visitDays = 0
     public var isQuickFindPresented: Bool = false
     public var quickFindInitialQuery: String = ""
     public var isQuickNavigation = false
@@ -509,6 +511,7 @@ public final class AppState {
 
     public var isAnyOverlayOrSheetPresented: Bool {
         taskPaste != nil || isQuickFindPresented
+            || showAchievements
             || isWeeklyExportPresented
             || isQuickEntryPresented
             || revisionTarget != nil

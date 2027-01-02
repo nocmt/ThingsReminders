@@ -48,9 +48,11 @@ private struct WindowRootView: View {
     var body: some View {
         MainSplitView(state: appState)
             .onAppear {
+                appState.visitDays = AchievementSummary.recordVisit(at: Date())
                 sharedBridge.activeWindowIDs.insert(windowInstanceID)
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                appState.visitDays = AchievementSummary.recordVisit(at: Date())
                 sharedBridge.syncPreferences()
             }
             .onDisappear {

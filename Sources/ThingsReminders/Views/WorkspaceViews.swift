@@ -14,9 +14,13 @@ struct WorkspaceRail: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable().frame(width: 38, height: 38).padding(.bottom, 12)
-                .accessibilityHidden(true)
+            Button { state.showAchievements = true } label: {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 38, height: 38)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "trophy.fill").font(.system(size: 10))
+                            .foregroundStyle(.orange).padding(3).background(.background, in: Circle()).offset(x: 4, y: 3)
+                    }
+            }.buttonStyle(.plain).help("成就与勋章").accessibilityLabel("成就与勋章").padding(.bottom, 12)
             railButton("任务", "checkmark.square.fill", active: isList(state.selectedDestination)) {
                 if isList(state.selectedDestination) {
                     state.isSidebarVisible.toggle()

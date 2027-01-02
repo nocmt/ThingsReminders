@@ -67,6 +67,9 @@ struct MainSplitView: View {
         }
         .focusedSceneValue(\.activeAppState, state)
         .background(ShortcutWindowHost(state: state))
+        .sheet(isPresented: $state.showAchievements) {
+            AchievementsView(state: state)
+        }
         .sheet(item: $state.taskPaste) { plan in
             TaskPasteView(state: state, plan: plan, location: plan.location)
         }
