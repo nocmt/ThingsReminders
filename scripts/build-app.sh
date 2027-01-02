@@ -508,11 +508,12 @@ plutil -lint "$CONTENTS/Info.plist"
 
 resolve_sign_identity
 echo "==> Code signing with identity: $SIGN_IDENTITY..."
-CODESIGN_ARGS=(--force --deep --sign "$SIGN_IDENTITY")
+CODESIGN_ARGS=(--force --sign "$SIGN_IDENTITY")
 if [[ "$SIGN_IDENTITY" != "-" ]]; then
   CODESIGN_ARGS+=(--options runtime --timestamp)
 fi
-codesign "${CODESIGN_ARGS[@]}" "$APP_BUNDLE"
+source "$ROOT_DIR/scripts/build-widgets.sh"
+codesign "${CODESIGN_ARGS[@]}" --entitlements "$HOST_ENTITLEMENTS" "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
 
 if [[ "$SHOULD_WRITE_VERSION" -eq 1 ]]; then

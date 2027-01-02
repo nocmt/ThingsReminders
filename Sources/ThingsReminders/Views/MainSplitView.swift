@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WidgetKit
 import ThingsRemindersCore
 
 struct MainSplitView: View {
@@ -63,8 +64,15 @@ struct MainSplitView: View {
         .animation(.easeOut(duration: 0.14), value: state.isWeeklyExportPresented)
         .navigationTitle(state.windowTitle)
         .onOpenURL { url in
-            Task { await state.openTaskLink(url) }
+            guard url.scheme == "thingsreminders" else { return }
+            switch url.host {
+            case "add": state.isQuickEntryPresented = true
+            case "today": state.selectedDestination = .smart(.today)
+            case "focus": state.selectedDestination = .smart(.focus)
+            default: Task { await state.openTaskLink(url) }
+            }
         }
+        .modifier(WidgetPublisher(state: state))
         .focusedSceneValue(\.activeAppState, state)
         .background(ShortcutWindowHost(state: state))
         .sheet(isPresented: $state.showAchievements) {
@@ -225,4 +233,40 @@ private final class ShortcutHostView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private struct WidgetPublisher: ViewModifier {
+    let state: AppState
+    @State private var pending: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: state.reminders) { _, _ in schedule() }
+            .onChange(of: state.lists) { _, _ in schedule() }
+            .onChange(of: state.focusSessions) { _, _ in schedule() }
+            .onChange(of: state.lastSyncedAt, initial: true) { _, _ in schedule() }
+            .onChange(of: state.authState) { _, _ in schedule() }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in schedule() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                schedule()
+            }
+            .onDisappear { pending?.cancel() }
+    }
+
+    private func schedule() {
+        pending?.cancel()
+        pending = Task { @MainActor in
+            do {
+                try await Task.sleep(for: .milliseconds(400))
+                guard let url = WidgetSnapshot.location else { return }
+                if state.authState == .fullAccess && !state.bridge.hasLoadedSnapshot { return }
+                let days = state.authState == .fullAccess ? state.widgetDays() : []
+                if try WidgetSnapshot.write(days, at: url) { WidgetCenter.shared.reloadAllTimelines() }
+            } catch is CancellationError {
+                return
+            } catch {
+                state.errorMessage = "无法更新桌面小组件：\(error.localizedDescription)"
+            }
+        }
+    }
 }
