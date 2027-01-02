@@ -61,3 +61,12 @@ struct AITaskCreationTests {
         #expect(store.reminders.isEmpty)
     }
 }
+
+@Test func deepSeekFlashDefaultsAndLegacySettings() {
+    let url = AIConfiguration.defaultBaseURL
+    #expect(AIConfiguration().model == "deepseek-flash")
+    #expect(AIConfiguration.storedModel(nil, baseURL: url) == "deepseek-flash")
+    #expect(AIConfiguration.storedModel("deepseek-chat", baseURL: url + "/v1/") == "deepseek-flash")
+    #expect(AIConfiguration.storedModel("deepseek-v4-pro", baseURL: url) == "deepseek-v4-pro")
+    #expect(AIConfiguration.storedModel("deepseek-chat", baseURL: "https://gateway.example") == "deepseek-chat")
+}

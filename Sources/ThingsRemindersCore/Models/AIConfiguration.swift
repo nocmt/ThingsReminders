@@ -1,6 +1,18 @@
 import Foundation
 
 public struct AIConfiguration: Equatable, Sendable {
+    public static let defaultBaseURL = "https://api.deepseek.com"
+    public static let defaultModel = "deepseek-flash"
+
+    public static func storedModel(_ value: String?, baseURL: String) -> String {
+        let name = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !name.isEmpty else { return defaultModel }
+        if name == "deepseek-chat", URL(string: baseURL)?.host?.lowercased() == "api.deepseek.com" {
+            return defaultModel
+        }
+        return name
+    }
+
     public var enabled: Bool
     public var apiKey: String
     public var baseURL: String
@@ -9,8 +21,8 @@ public struct AIConfiguration: Equatable, Sendable {
     public init(
         enabled: Bool = true,
         apiKey: String = "",
-        baseURL: String = "https://api.deepseek.com",
-        model: String = "deepseek-chat"
+        baseURL: String = AIConfiguration.defaultBaseURL,
+        model: String = AIConfiguration.defaultModel
     ) {
         self.enabled = enabled
         self.apiKey = apiKey

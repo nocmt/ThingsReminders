@@ -83,7 +83,7 @@
 ## AI 助手
 
 - 左侧导航栏「搜索」下方提供「AI 助手」入口。
-- 在 `ThingsReminders → 设置…` 中配置 DeepSeek API Key、Base URL 和模型，默认模型为 `deepseek-chat`。API Key 保存在 macOS 钥匙串。
+- 在 `ThingsReminders → 设置…` 中配置 DeepSeek API Key、Base URL 和模型，默认模型为 `deepseek-flash`。API Key 保存在 macOS 钥匙串。
 - 对话框支持自然语言输入和多轮修改，AI 通过 `create_tasks` 工具返回结构化任务、日期、优先级、标签和子任务。
 - 生成结果先显示预览，可选择目标清单，确认后才创建提醒事项，并支持撤销。
 - AI 只负责创建待办，不参与周报和年报内容生成。

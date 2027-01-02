@@ -18,11 +18,12 @@ final class AIConfigurationStore {
     }
 
     func load() -> AIConfiguration {
-        AIConfiguration(
+        let baseURL = defaults.string(forKey: "ai.baseURL") ?? AIConfiguration.defaultBaseURL
+        return AIConfiguration(
             enabled: defaults.object(forKey: "ai.enabled") as? Bool ?? true,
             apiKey: readKeychainKey() ?? ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"] ?? "",
-            baseURL: defaults.string(forKey: "ai.baseURL") ?? "https://api.deepseek.com",
-            model: defaults.string(forKey: "ai.model") ?? "deepseek-chat"
+            baseURL: baseURL,
+            model: AIConfiguration.storedModel(defaults.string(forKey: "ai.model"), baseURL: baseURL)
         )
     }
 

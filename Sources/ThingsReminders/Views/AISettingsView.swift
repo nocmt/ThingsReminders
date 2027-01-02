@@ -41,9 +41,9 @@ struct AISettingsView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("模型").font(.system(size: 12.5, weight: .medium))
-                TextField("deepseek-chat", text: $configuration.model)
+                TextField(AIConfiguration.defaultModel, text: $configuration.model)
                     .textFieldStyle(.roundedBorder)
-                Text("DeepSeek 默认模型为 deepseek-chat。")
+                Text("DeepSeek 默认模型为 deepseek-flash。")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
