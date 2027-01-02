@@ -53,7 +53,9 @@ WIDGET_SOURCES=("$ROOT_DIR/Sources/ThingsRemindersCore/Models/WidgetSnapshot.swi
 printf '%s\n' "${WIDGET_SOURCES[@]}" > "$WIDGET_TEMP/sources"
 printf '%s\n' '["AppIntent","AppEntity","AppEnum","AppShortcutsProvider"]' > "$WIDGET_TEMP/protocols.json"
 printf '%s\n' "$WIDGET_TEMP/values.swiftconstvalues" > "$WIDGET_TEMP/values-list"
+# LaunchServices must enter through Foundation before WidgetKit invokes the Swift bundle.
 xcrun swiftc -target "$WIDGET_TARGET" -parse-as-library -application-extension -O -whole-module-optimization \
+    -Xlinker -e -Xlinker _NSExtensionMain -framework Foundation \
     -module-name ThingsRemindersWidgets -D WIDGET_EXTENSION \
     -Xfrontend -const-gather-protocols-file -Xfrontend "$WIDGET_TEMP/protocols.json" \
     -emit-const-values-path "$WIDGET_TEMP/values.swiftconstvalues" \

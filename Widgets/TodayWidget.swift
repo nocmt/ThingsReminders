@@ -102,7 +102,7 @@ struct TodayCard: View {
                         }
                         Link(destination: URL(string: task.link) ?? URL(string: "thingsreminders://today")!) {
                             HStack(spacing: 5) {
-                                Text(task.title).lineLimit(1).font(.system(size: 13, weight: .medium))
+                                Text(task.title).foregroundStyle(Color.primary).lineLimit(1).font(.system(size: 13, weight: .medium))
                                 Spacer(minLength: 0)
                                 if task.date < Calendar.current.startOfDay(for: entry.date) {
                                     Text("逾期").font(.caption2).foregroundStyle(.red)
@@ -110,7 +110,7 @@ struct TodayCard: View {
                                     Text(task.date, style: .time).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                                 }
                             }.contentShape(Rectangle())
-                        }
+                        }.buttonStyle(.plain)
                     }.privacySensitive().frame(maxHeight: family == .systemLarge ? 30 : 21)
                 }
                 Spacer(minLength: 0)
