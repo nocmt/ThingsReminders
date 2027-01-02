@@ -22,7 +22,7 @@ public struct TaskPaste: Identifiable {
         for raw in text.split(whereSeparator: \.isNewline) {
             let indent = raw.prefix(while: \.isWhitespace).reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
             let line = raw.trimmingCharacters(in: .whitespaces)
-                .replacingOccurrences(of: #"^(?:[-*+•]\s+|\d+[.)、]\s*)"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"^(?:[-*+•]\s+|\d+(?:\.(?!\d)|[)、])\s*)"#, with: "", options: .regularExpression)
             let title = line.replacingOccurrences(of: #"^\[[ xX]\]\s*"#, with: "", options: .regularExpression)
             guard !title.isEmpty else { continue }
             while let last = ancestors.last, last.indent >= indent { ancestors.removeLast() }

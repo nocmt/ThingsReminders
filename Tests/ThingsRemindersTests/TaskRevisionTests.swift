@@ -19,6 +19,13 @@ import Testing
         #expect(allDay.isAlertOverdue(at: calendar.date(byAdding: .day, value: 1, to: now)!))
     }
 
+    @Test func pastePreservesDecimalAndVersionPrefixes() {
+        let input = "1. 规划\n  - 1.1.2 发布\n2、复盘\n3.5 小时"
+        let rows = TaskPaste(input, location: .unfiled).rows
+        #expect(rows.map(\.title) == ["规划", "1.1.2 发布", "复盘", "3.5 小时"])
+        #expect(rows[1].parent == 0)
+    }
+
     @Test func focusOnlyReportAndBreaks() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
