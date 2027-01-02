@@ -4,6 +4,21 @@ import Testing
 @testable import ThingsRemindersCore
 
 @MainActor struct TaskRevisionTests {
+    @Test func alertRangesRespectEndTimeAndAllDayDates() {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let now = today.addingTimeInterval(36000)
+        let start = today.addingTimeInterval(-3600)
+        let end = now.addingTimeInterval(3600)
+        let timed = ReminderItem(id: "range", listID: "a", title: "跨天", dueDate: end, hasDueTime: true, startDate: start)
+        #expect(!timed.isAlertOverdue(at: now))
+        #expect(!timed.isAlertOverdue(at: end))
+        #expect(timed.isAlertOverdue(at: end.addingTimeInterval(60)))
+        let allDay = ReminderItem(id: "days", listID: "a", title: "全天", dueDate: today, startDate: start)
+        #expect(!allDay.isAlertOverdue(at: now))
+        #expect(allDay.isAlertOverdue(at: calendar.date(byAdding: .day, value: 1, to: now)!))
+    }
+
     @Test func focusOnlyReportAndBreaks() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

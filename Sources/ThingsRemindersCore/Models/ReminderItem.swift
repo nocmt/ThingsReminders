@@ -341,6 +341,12 @@ public struct ReminderItem: Identifiable, Hashable, Sendable {
         tags.contains { Self.canceledTagNames.contains($0.lowercased()) }
     }
 
+    /// Use the start to show upcoming ranges, but only mark them late once they end.
+    public func isAlertOverdue(at now: Date, calendar: Calendar = .current) -> Bool {
+        guard let end = effectiveScheduleDate else { return false }
+        return calendar.compare(end, to: now, toGranularity: hasDueTime ? .minute : .day) == .orderedAscending
+    }
+
     public var effectiveScheduleDate: Date? {
         dueDate ?? startDate
     }
