@@ -204,10 +204,10 @@ public enum AppUpdateError: LocalizedError, Equatable, Sendable {
 }
 
 public struct AppUpdateService: Sendable {
-    public static let defaultOwner = "wudanyang6"
+    public static let defaultOwner = "nocmt"
     public static let defaultRepo = "ThingsReminders"
-    public static let releasesPageURL = URL(string: "https://github.com/wudanyang6/ThingsReminders/releases")!
-    public static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/wudanyang6/ThingsReminders/releases/latest")!
+    public static let releasesPageURL = URL(string: "https://github.com/\(defaultOwner)/\(defaultRepo)/releases")!
+    public static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/\(defaultOwner)/\(defaultRepo)/releases/latest")!
 
     public typealias DataLoader = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 

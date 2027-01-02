@@ -4,6 +4,11 @@ import Testing
 
 @Suite("AppUpdateService Tests")
 struct AppUpdateServiceTests {
+    @Test func updateLinksPointToPublishedFork() {
+        #expect(AppUpdateService.latestReleaseAPIURL.absoluteString == "https://api.github.com/repos/nocmt/ThingsReminders/releases/latest")
+        #expect(AppUpdateService.releasesPageURL.absoluteString == "https://github.com/nocmt/ThingsReminders/releases")
+    }
+
     @Test("SemanticVersion parses common and prefixed formats")
     func parsesSemanticVersions() {
         #expect(SemanticVersion("1.0.0") == SemanticVersion(major: 1, minor: 0, patch: 0))
