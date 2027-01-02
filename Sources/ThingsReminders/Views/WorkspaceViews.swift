@@ -4,6 +4,7 @@ import ThingsRemindersCore
 
 struct WorkspaceRail: View {
     @Bindable var state: AppState
+    @State private var showingAlerts = false
     @State private var lastList: SidebarDestination = .smart(.today)
     @State private var hovered: String?
 
@@ -37,6 +38,10 @@ struct WorkspaceRail: View {
                 state.isAIAssistantPresented = true
             }
             Spacer(minLength: 8)
+            railButton("通知中心", "bell", active: showingAlerts) { showingAlerts.toggle() }
+                .popover(isPresented: $showingAlerts, arrowEdge: .trailing) {
+                    TaskAlerts(state: state) { showingAlerts = false }
+                }
             railButton("导出周报", "square.and.arrow.up") { state.isWeeklyExportPresented = true }
             railButton("刷新", "arrow.triangle.2.circlepath") { Task { await state.refresh() } }
                 .disabled(state.isLoading)

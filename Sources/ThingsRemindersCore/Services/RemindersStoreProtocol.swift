@@ -112,6 +112,7 @@ public protocol RemindersStoreProtocol: AnyObject {
     func fetchAllReminders() async throws -> [ReminderItem]
     func createReminder(_ draft: ReminderDraft) async throws -> ReminderItem
     func updateReminder(_ item: ReminderItem) async throws -> ReminderItem
+    func addSnooze(id: String, date: Date) async throws
     func deleteReminder(id: String) async throws
     func setTrashed(_ entry: TrashEntry, trashed: Bool) async throws -> ReminderItem
     func deleteTrashedReminder(_ entry: TrashEntry) async throws
@@ -130,6 +131,8 @@ public protocol RemindersStoreProtocol: AnyObject {
 }
 
 public extension RemindersStoreProtocol {
+    func addSnooze(id: String, date: Date) async throws { throw RemindersStoreError.listNotModifiable }
+
     func setTrashed(_ entry: TrashEntry, trashed: Bool) async throws -> ReminderItem {
         try await updateReminder(trashed ? entry.record() : entry.item)
     }

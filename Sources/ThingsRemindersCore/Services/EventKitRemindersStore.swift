@@ -220,6 +220,16 @@ public final class EventKitRemindersStore: RemindersStoreProtocol {
         return Self.convertReminder(ekReminder)
     }
 
+    public func addSnooze(id: String, date: Date) async throws {
+        guard let reminder = store.calendarItem(withIdentifier: id) as? EKReminder, !reminder.isCompleted else {
+            throw RemindersStoreError.reminderNotFound(id)
+        }
+        guard reminder.calendar.allowsContentModifications else { throw RemindersStoreError.listNotModifiable }
+        reminder.addAlarm(EKAlarm(absoluteDate: date))
+        try store.save(reminder, commit: true)
+        scheduleCoalescedNotify()
+    }
+
     public func updateReminder(_ item: ReminderItem) async throws -> ReminderItem {
         guard authorizationState() == .fullAccess else {
             throw RemindersStoreError.permissionDenied

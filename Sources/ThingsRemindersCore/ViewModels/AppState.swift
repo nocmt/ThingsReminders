@@ -3616,6 +3616,19 @@ public final class AppState {
         )
     }
 
+    public func openTask(_ item: ReminderItem) {
+        activateQuickFindMatch(reminderMatch(item))
+    }
+
+    public func snoozeTask(_ id: String, minutes: Int, now: Date = Date()) async {
+        guard let item = reminder(for: id), minutes > 0 else { return }
+        let date = now.addingTimeInterval(Double(minutes) * 60)
+        do {
+            try await store.addSnooze(id: item.id, date: date)
+            showToast(UndoToast(message: "将在 \(minutes) 分钟后提醒"))
+        } catch { errorMessage = error.localizedDescription }
+    }
+
     public func activateQuickFindMatch(_ match: QuickFindMatch) {
         isQuickFindPresented = false
         switch match {
