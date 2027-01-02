@@ -169,7 +169,9 @@ final class KeyboardShortcutMonitor {
         }
         if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "v",
            let editor = responder as? NSTextView, editor.string.isEmpty,
-           let field = editor.delegate as? FocusableNSTextField, let paste = field.onMultilinePaste,
+           editor.isFieldEditor,
+           let field = (editor.delegate as AnyObject?) as? FocusableNSTextField,
+           field.currentEditor() === editor, let paste = field.onMultilinePaste,
            let text = NSPasteboard.general.string(forType: .string),
            text.split(whereSeparator: \.isNewline).count > 1 {
             paste(text)
