@@ -69,14 +69,15 @@ struct WeekPlanner: View {
                     let length = start < end ? max(15, Int(end.timeIntervalSince(start) / 60)) : 60
                     let beforeDay = max(0, Int(day.timeIntervalSince(start) / 60))
                     let minutes = length + (resizingID == item.id ? extra : 0)
-                    let top = max(0, CGFloat(calendar.component(.hour, from: start) * 60 + calendar.component(.minute, from: start)) / 60 * hour) * (start < day ? 0 : 1)
+                    let startMinutes = calendar.component(.hour, from: start) * 60 + calendar.component(.minute, from: start)
+                    let top = start < day ? 0 : CGFloat(startMinutes) / 60 * hour
                     VStack(alignment: .leading, spacing: 0) {
                         Text(item.title).lineLimit(2).padding(.horizontal, 6).padding(.top, 3).font(.system(size: 12, weight: .medium))
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .draggable(DragPayload.tasks([item.id]).encoded)
                         Capsule().fill(Color.accentColor).frame(width: 22, height: 3)
-                            .frame(maxWidth: .infinity, minHeight: 10).contentShape(Rectangle())
-                            .gesture(DragGesture().onChanged { value in
+                            .frame(maxWidth: .infinity, minHeight: 15, maxHeight: 15).contentShape(Rectangle())
+                            .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { value in
                                 resizingID = item.id
                                 extra = max(15 - length, Int((value.translation.height / hour * 4).rounded()) * 15)
                             }.onEnded { _ in
@@ -89,6 +90,11 @@ struct WeekPlanner: View {
                     .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
                     .padding(.horizontal, 2).offset(y: top)
                     .help("\(item.title) · \(minutes) 分钟")
+                    .contextMenu {
+                        ForEach([15, 30, 45, 60, 90, 120], id: \.self) { duration in
+                            Button("\(duration) 分钟") { place(item, start: start, minutes: duration) }
+                        }
+                    }.disabled(item.isRecurring)
                 }
             }
         }.frame(maxWidth: .infinity).frame(height: hour * 24).contentShape(Rectangle())
