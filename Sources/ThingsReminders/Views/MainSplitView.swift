@@ -73,6 +73,9 @@ struct MainSplitView: View {
         .sheet(isPresented: $state.isQuickEntryPresented) {
             QuickEntrySheet(state: state)
         }
+        .sheet(item: $state.revisionTarget) { item in
+            AIEditTaskView(state: state, item: item)
+        }
         .sheet(isPresented: $state.isAIAssistantPresented) {
             AIAssistantView(state: state)
         }

@@ -10,6 +10,12 @@ public struct AIMessage: Codable, Equatable, Sendable {
     }
 }
 
+public enum TaskRevision: String, CaseIterable, Sendable {
+    case subtasks = "拆分子任务"
+    case checklist = "提取检查项"
+    case notes = "优化描述"
+}
+
 public struct AIPlannedTask: Identifiable, Hashable, Sendable {
     public let id: UUID
     public var title: String

@@ -246,6 +246,7 @@ struct TaskActionMenu: View {
         case .move:
             MovePopoverView(state: state, ids: ids, onDismiss: close)
         case .more:
+            action("AI 整理任务", "sparkles") { close(); state.revisionTarget = item }
             action("展开编辑", "pencil") { close(); state.expandedReminderID = id }
             action("添加子任务", "plus.square") { close(); state.requestAddSubtaskToSelected() }
             if item.isSubtask {

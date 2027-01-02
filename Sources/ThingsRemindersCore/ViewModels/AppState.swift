@@ -281,6 +281,7 @@ public final class AppState {
     public var isQuickNavigation = false
     public var isWeeklyExportPresented = false
     public var isQuickEntryPresented: Bool = false
+    public var revisionTarget: ReminderItem?
     public var isAIAssistantPresented = false
     public var isNewListSheetPresented: Bool = false
     public var areaBeingEdited: AreaGroup?
@@ -474,6 +475,7 @@ public final class AppState {
         taskPaste != nil || isQuickFindPresented
             || isWeeklyExportPresented
             || isQuickEntryPresented
+            || revisionTarget != nil
             || isAIAssistantPresented
             || isNewListSheetPresented
             || isNewProjectSheetPresented
@@ -2535,6 +2537,47 @@ public final class AppState {
             showToast(UndoToast(message: msg, canUndo: true))
         }
         return createdTaskCount
+    }
+
+    public func applyRevision(_ mode: TaskRevision, text: String, to source: ReminderItem) async -> Bool {
+        let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !content.isEmpty, let current = reminder(for: source.id), current == source,
+              list(for: current.listID)?.allowsContentModifications == true else {
+            errorMessage = "任务内容或权限已变化，请重新打开任务。"
+            return false
+        }
+        var updated = current
+        var snapshots: [UndoSnapshot] = []
+        let lines = content.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        switch mode {
+        case .notes:
+            updated.editNotes(content, previousText: current.notesBody)
+        case .checklist:
+            var known = Set(current.checklist.map(\.title))
+            for line in lines where known.insert(line).inserted { updated.checklist.append(ChecklistItem(title: line)) }
+        case .subtasks:
+            var known = Set(directSubtasks(of: current.id).map(\.title))
+            for line in lines where known.insert(line).inserted {
+                let draft = ReminderDraft(title: line, listID: current.listID, parentReminderID: current.stableLinkID)
+                do {
+                    let child = try await store.createReminder(draft)
+                    if reminder(for: child.id) == nil { reminders.insert(child, at: 0) }
+                    snapshots.append(UndoSnapshot(previous: nil, after: child))
+                } catch {
+                    if !snapshots.isEmpty { recordUndo(description: mode.rawValue, snapshots: snapshots) }
+                    errorMessage = "已添加 \(snapshots.count) 项。\(error.localizedDescription)"
+                    return false
+                }
+            }
+        }
+        if updated != current {
+            guard await saveItemResult(updated) else { return false }
+            snapshots.append(UndoSnapshot(previous: current, after: reminder(for: current.id) ?? updated))
+        }
+        guard !snapshots.isEmpty else { errorMessage = "内容与现有任务相同。"; return false }
+        recordUndo(description: mode.rawValue, snapshots: snapshots)
+        showToast(UndoToast(message: mode.rawValue, canUndo: true))
+        return true
     }
 
     public func pauseFocus(now: Date = Date()) {

@@ -826,6 +826,7 @@ struct TaskContentActions: View {
     var body: some View {
         VStack(spacing: 1) {
             if writable {
+                action("AI 整理任务", "sparkles") { state.revisionTarget = item }
                 action("添加子任务", "arrow.turn.down.right", addSubtask)
                 action("添加检查项", "checklist", addChecklist)
                 action(item.isPinned ? "取消置顶" : "置顶", item.isPinned ? "pin.slash" : "pin") {
