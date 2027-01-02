@@ -142,29 +142,10 @@ struct TaskDateEditor: View {
     }
 
     private var modePicker: some View {
-        HStack(spacing: 0) {
-            ForEach(Mode.allCases) { option in
-                Button {
-                    mode = option
-                    activeRangeField = nil
-                } label: {
-                    Text(option.title)
-                        .font(.system(size: 14, weight: mode == option ? .semibold : .medium))
-                        .foregroundStyle(mode == option ? Color.primary : Color.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(
-                            mode == option ? Color.secondary.opacity(0.19) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(mode == option ? .isSelected : [])
-            }
-        }
-        .padding(3)
-        .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        CapsuleSelector(label: "排期方式", selection: Binding(
+            get: { mode },
+            set: { mode = $0; activeRangeField = nil }
+        ), options: Mode.allCases, title: \.title)
     }
 
     private var dateContent: some View {

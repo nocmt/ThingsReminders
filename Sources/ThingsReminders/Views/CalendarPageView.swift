@@ -130,15 +130,9 @@ struct CalendarPageView: View {
 
                         calendarFilterControl
 
-                        Picker("视图", selection: $mode) {
-                            ForEach(CalendarMode.allCases) { m in
-                                Text(m.rawValue).tag(m)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 142)
-                        .controlSize(.small)
+                        CapsuleSelector(label: "视图", selection: $mode, options: CalendarMode.allCases,
+                                        height: 28, title: \.rawValue)
+                            .frame(width: 142)
 
                         Button {
                             shiftPeriod(by: -1)

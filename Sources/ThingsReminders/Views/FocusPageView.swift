@@ -386,14 +386,12 @@ struct FocusPageView: View {
             HStack {
                 Text("时间分布").font(.headline)
                 Spacer()
-                Picker("分组", selection: $byList) {
-                    Text("任务").tag(false)
-                    Text("清单").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 112)
-                Picker("周期", selection: $statsPeriod) {
-                    Text("周").tag(0)
-                    Text("月").tag(1)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 78)
+                CapsuleSelector(label: "分组", selection: $byList, options: [false, true], height: 28,
+                                title: { $0 ? "清单" : "任务" })
+                    .frame(width: 108)
+                CapsuleSelector(label: "周期", selection: $statsPeriod, options: [0, 1], height: 28,
+                                title: { $0 == 0 ? "周" : "月" })
+                    .frame(width: 76)
                     .onChange(of: statsPeriod) { _, _ in statsOffset = 0 }
             }
             if let period {
@@ -476,47 +474,12 @@ struct FocusPageView: View {
 private struct FocusModeSwitcher: View {
     @Binding var selection: FocusTimerMode
     let isEnabled: Bool
-    @Namespace private var selectionNamespace
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(FocusTimerMode.allCases) { mode in
-                Button {
-                    guard isEnabled else { return }
-                    withAnimation(ThingsMotion.selection) {
-                        selection = mode
-                    }
-                } label: {
-                    Text(mode.title)
-                        .font(.system(size: 13.5, weight: selection == mode ? .semibold : .medium))
-                        .foregroundStyle(selection == mode ? Color.primary : Color.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background {
-                            if selection == mode {
-                                Capsule()
-                                    .fill(ThingsTheme.cardBackground)
-                                    .shadow(color: Color.black.opacity(0.10), radius: 2, y: 1)
-                                    .matchedGeometryEffect(id: "focus-mode-selection", in: selectionNamespace)
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(!isEnabled)
-                .accessibilityAddTraits(selection == mode ? .isSelected : [])
-            }
-        }
-        .padding(3)
-        .frame(width: 220, height: 38)
-        .background(Color.secondary.opacity(0.10), in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(Color.secondary.opacity(0.08), lineWidth: 1)
-        }
-        .opacity(isEnabled ? 1 : 0.58)
-        .animation(ThingsMotion.selection, value: selection)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("计时模式")
+        CapsuleSelector(label: "计时模式", selection: $selection, options: FocusTimerMode.allCases, title: \.title)
+            .frame(width: 220)
+            .disabled(!isEnabled)
+            .opacity(isEnabled ? 1 : 0.58)
     }
 }
 

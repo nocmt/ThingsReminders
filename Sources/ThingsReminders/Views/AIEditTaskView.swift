@@ -12,16 +12,24 @@ struct AIEditTaskView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("AI 整理任务").font(.title2.bold())
-            Picker("操作", selection: $mode) {
-                ForEach(TaskRevision.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden()
-            .onChange(of: mode) { _, _ in result = ""; failure = "" }
-            Text("将发送给已配置的 AI 服务").foregroundStyle(.secondary)
-            ScrollView {
-                Text(item.title + "\n" + item.notesBody).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(height: 90)
-            Divider()
+            Label("AI 整理任务", systemImage: "sparkles")
+                .font(.system(size: 18, weight: .semibold))
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.primary)
+            CapsuleSelector(label: "整理方式", selection: $mode, options: TaskRevision.allCases,
+                            height: 40, title: \.rawValue)
+                .onChange(of: mode) { _, _ in result = ""; failure = "" }
+            VStack(alignment: .leading, spacing: 10) {
+                Label("以下内容将发送给已配置的 AI 服务", systemImage: "arrow.up.right.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+                ScrollView {
+                    Text(item.title + (item.notesBody.isEmpty ? "" : "\n" + item.notesBody))
+                        .font(.system(size: 14)).lineSpacing(4)
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(12).frame(height: 90)
+                .background(ThingsTheme.sidebarBackground, in: RoundedRectangle(cornerRadius: 12))
+            }
             if !result.isEmpty {
                 Text(mode == .notes ? "确认后替换正文" : "每行添加一项").font(.headline)
                 TextEditor(text: $result).font(.body).scrollContentBackground(.hidden)
@@ -29,11 +37,13 @@ struct AIEditTaskView: View {
             }
             if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
             HStack {
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("取消") { dismiss() }.buttonStyle(.plain).padding(.horizontal, 8).keyboardShortcut(.cancelAction)
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
-                Button(result.isEmpty ? "发送并生成" : "重新生成") { generate() }
-                if !result.isEmpty {
+                if result.isEmpty {
+                    Button("发送并生成") { generate() }.buttonStyle(AccentActionStyle())
+                } else {
+                    Button("重新生成") { generate() }.buttonStyle(.plain).padding(.horizontal, 8)
                     Button("确认应用") {
                         busy = true
                         Task {
@@ -41,7 +51,7 @@ struct AIEditTaskView: View {
                             else { failure = state.errorMessage ?? "请检查生成内容" }
                             busy = false
                         }
-                    }.buttonStyle(.borderedProminent).disabled(result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }.buttonStyle(AccentActionStyle()).disabled(result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }.padding(24).frame(width: 520).disabled(busy).interactiveDismissDisabled(busy)
