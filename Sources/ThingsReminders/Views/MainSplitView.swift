@@ -64,6 +64,9 @@ struct MainSplitView: View {
         .navigationTitle(state.windowTitle)
         .focusedSceneValue(\.activeAppState, state)
         .background(ShortcutWindowHost(state: state))
+        .sheet(item: $state.taskPaste) { plan in
+            TaskPasteView(state: state, plan: plan, location: plan.location)
+        }
         .sheet(isPresented: $state.isQuickEntryPresented) {
             QuickEntrySheet(state: state)
         }

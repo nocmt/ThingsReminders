@@ -157,6 +157,9 @@ struct InlineTaskEntry: View {
                 .animation(ThingsMotion.hover, value: isHoveringAdd)
                 IMEAwareTextField(text: $text, placeholder: entryPlaceholder,
                                   font: .systemFont(ofSize: 14.5), autoFocus: focusRequest != nil,
+                                  onMultilinePaste: { value in
+                    state.taskPaste = TaskPaste(value, location: location, contextDay: state.pasteContext())
+                },
                                   onSubmit: submit, onCancel: {
                     text = ""
                     NSApp.keyWindow?.makeFirstResponder(nil)

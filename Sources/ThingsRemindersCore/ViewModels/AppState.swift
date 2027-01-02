@@ -275,6 +275,7 @@ public final class AppState {
     }
     public var calendarSelectedDate: Date = Calendar.current.startOfDay(for: Date())
 
+    public var taskPaste: TaskPaste?
     public var isQuickFindPresented: Bool = false
     public var quickFindInitialQuery: String = ""
     public var isQuickNavigation = false
@@ -470,7 +471,7 @@ public final class AppState {
     }
 
     public var isAnyOverlayOrSheetPresented: Bool {
-        isQuickFindPresented
+        taskPaste != nil || isQuickFindPresented
             || isWeeklyExportPresented
             || isQuickEntryPresented
             || isAIAssistantPresented
@@ -5494,15 +5495,22 @@ public final class AppState {
 
     public func createTasksFromClipboardText(_ rawText: String, now: Date = Date(), calendar: Calendar = .current) async {
         guard authState == .fullAccess else { return }
-        let lines = rawText
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .components(separatedBy: "\n")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        guard !lines.isEmpty else { return }
+        let plan = TaskPaste(rawText, location: TaskLocation(destination: selectedDestination), now: now,
+                             contextDay: pasteContext(now: now, calendar: calendar), calendar: calendar)
+        await insertPaste(plan, location: plan.location, now: now, calendar: calendar)
+    }
 
-        var targetListID = primaryInboxList?.id
+    public func pasteContext(now: Date = Date(), calendar: Calendar = .current) -> Date? {
+        switch selectedDestination {
+        case .smart(.calendar): return calendarSelectedDate
+        case .smart(.upcoming): return calendar.date(byAdding: .day, value: 1, to: now)
+        default: return nil
+        }
+    }
+
+    public func insertPaste(_ plan: TaskPaste, location: TaskLocation, excluding: Set<Int> = [],
+                            now: Date = Date(), calendar: Calendar = .current) async {
+        guard authState == .fullAccess, let target = await resolveTaskLocation(location) else { return }
         var dueDate: Date?
         var tags: [String] = []
         switch selectedDestination {
@@ -5520,10 +5528,7 @@ public final class AppState {
         case .smart(.logbook):
             selectedDestination = .smart(.today)
             dueDate = calendar.startOfDay(for: now)
-        case .area(let areaName):
-            targetListID = await ensureDirectList(forArea: areaName)?.id
-        case .project(let listID):
-            targetListID = listID
+        case .area, .project: break
         case .smart(.week):
             dueDate = calendar.startOfDay(for: now)
         case .smart(.all), .smart(.tagged), .smart(.inbox), .smart(.matrix), .smart(.focus):
@@ -5534,21 +5539,22 @@ public final class AppState {
         }
 
         var createdItems: [ReminderItem] = []
-        for line in lines {
-            let cleaned = line.replacingOccurrences(of: #"^[-*•]\s*(\[[ xX]\]\s*)?"#, with: "", options: .regularExpression)
-            let title = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty else { continue }
-            var draft = ReminderDraft(title: title, listID: targetListID, tags: tags, dueDate: dueDate)
-            draft.recognizeSchedule(now: now, calendar: calendar)
+        var links: [Int: String] = [:]
+        var failed = 0
+        for row in plan.rows where !excluding.contains(row.id) {
+            let parent = row.parent.flatMap { links[$0] }
+            if row.parent != nil && parent == nil { failed += 1; continue }
+            var draft = ReminderDraft(title: row.title, listID: target.id, tags: tags, dueDate: dueDate,
+                                      isCompleted: row.completed, parentReminderID: parent)
+            if let match = row.recognition { draft.applyRecognition(match) }
             do {
                 let created = try await store.createReminder(draft)
-                reminders.insert(created, at: 0)
+                links[row.id] = created.stableLinkID
+                if reminder(for: created.id) == nil { reminders.insert(created, at: 0) }
                 createdItems.append(created)
-                errorMessage = nil
-            } catch {
-                errorMessage = error.localizedDescription
-            }
+            } catch { failed += 1 }
         }
+        errorMessage = failed > 0 ? "\(failed) 项未写入，请检查清单权限或父任务。" : nil
         if !createdItems.isEmpty {
             let createdIDs = createdItems.map(\.id)
             isUpdatingSelectionSet = true
@@ -6093,6 +6099,7 @@ public final class AppState {
 
     private func applySnapshots(_ snapshots: [UndoSnapshot], forward: Bool) async -> [UndoSnapshot] {
         var inverse: [UndoSnapshot] = []
+        var restoredLinks: [String: String] = [:]
         let ordered = forward ? snapshots : snapshots.reversed()
         let batch = Set(snapshots.compactMap { $0.trashEntry?.id })
 
@@ -6125,11 +6132,12 @@ public final class AppState {
                     priority: target.priority,
                     recurrenceRule: target.recurrenceRule,
                     url: target.url,
-                    parentReminderID: target.parentReminderID
+                    parentReminderID: target.parentReminderID.map { restoredLinks[$0] ?? $0 }
                 )
                 do {
                     draft.alertMinutes = target.alertMinutes
                     var created = try await store.createReminder(draft)
+                    restoredLinks[target.stableLinkID] = created.stableLinkID
                     if target.isCompleted {
                         created.isCompleted = true
                         created.completionDate = target.completionDate ?? Date()
