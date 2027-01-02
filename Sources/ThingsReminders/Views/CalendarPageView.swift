@@ -6,6 +6,7 @@ struct CalendarPageView: View {
     enum CalendarMode: String, CaseIterable, Identifiable {
         case month = "月"
         case week = "周"
+        case planner = "排期"
 
         var id: String { rawValue }
     }
@@ -136,7 +137,7 @@ struct CalendarPageView: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(width: 82)
+                        .frame(width: 142)
                         .controlSize(.small)
 
                         Button {
@@ -181,6 +182,9 @@ struct CalendarPageView: View {
 
                     Divider().background(ThingsTheme.hairline)
 
+                    if mode == .planner {
+                        WeekPlanner(state: state, days: days)
+                    } else {
                     // Left-right split: calendar grid on the left, selected-day agenda on the right
                     HStack(spacing: 0) {
                         // Left Pane — Calendar Grid
@@ -355,6 +359,7 @@ struct CalendarPageView: View {
                         .frame(maxHeight: .infinity)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
         }
