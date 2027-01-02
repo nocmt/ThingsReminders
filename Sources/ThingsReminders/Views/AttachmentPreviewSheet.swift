@@ -31,6 +31,7 @@ struct AttachmentPreviewSheet: View {
         .onAppear {
             image = NSImage(contentsOf: url)
         }
+        .dismissOnOutsideClick()
         .onExitCommand {
             dismiss()
         }

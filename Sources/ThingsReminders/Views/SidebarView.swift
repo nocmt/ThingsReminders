@@ -1399,6 +1399,8 @@ struct AreaEditorSheet: View {
         }
     }
 
+    @State private var hasChanges = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(isEditing ? "编辑清单" : "新建清单")
@@ -1443,6 +1445,9 @@ struct AreaEditorSheet: View {
         }
         .padding(20)
         .frame(width: 350)
+        .onChange(of: name) { _, _ in hasChanges = true }
+        .onChange(of: selectedHex) { _, _ in hasChanges = true }
+        .dismissOnOutsideClick(when: !hasChanges)
     }
 
     private var colorPickerRow: some View {
@@ -1494,6 +1499,8 @@ struct ProjectEditorSheet: View {
         _title = State(initialValue: projectList.displayTitle)
         _selectedHex = State(initialValue: projectList.colorHex)
     }
+
+    @State private var hasChanges = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1555,6 +1562,9 @@ struct ProjectEditorSheet: View {
         }
         .padding(20)
         .frame(width: 360)
+        .onChange(of: title) { _, _ in hasChanges = true }
+        .onChange(of: selectedHex) { _, _ in hasChanges = true }
+        .dismissOnOutsideClick(when: !hasChanges)
     }
 
     private func saveAndDismiss() {

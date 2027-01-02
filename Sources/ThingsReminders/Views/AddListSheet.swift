@@ -90,6 +90,7 @@ struct AddListSheet: View {
         .frame(width: 724, height: 386)
         .background(ThingsTheme.canvasBackground)
         .interactiveDismissDisabled(saving)
+        .dismissOnOutsideClick(when: !saving && name.isEmpty)
         .onChange(of: name) { failure = nil }
         .onChange(of: parent) { failure = nil }
     }

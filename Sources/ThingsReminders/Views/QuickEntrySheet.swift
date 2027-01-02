@@ -337,6 +337,7 @@ struct QuickEntrySheet: View {
             }
         }
         .padding(20)
+        .dismissOnOutsideClick(when: !saving && title.isEmpty && notes.isEmpty && tagsInput.isEmpty)
         .frame(width: 490)
     }
 

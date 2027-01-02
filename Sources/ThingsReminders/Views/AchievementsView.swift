@@ -87,6 +87,7 @@ struct AchievementsView: View {
                     }
                 }
             }.padding(24).frame(width: 586).buttonStyle(.plain).background(ThingsTheme.canvasBackground)
+            .dismissOnOutsideClick(when: !rules && detail == nil)
         }
     }
 

@@ -5,6 +5,7 @@ import ThingsRemindersCore
 
 struct MainSplitView: View {
     @Bindable var state: AppState
+    @State private var aiDraft = ""
     @State private var draggingWidth: CGFloat?
     private var sidebarWidth: CGFloat { draggingWidth ?? state.bridge.sidebarWidth }
     @State private var dragStartWidth: CGFloat?
@@ -88,13 +89,14 @@ struct MainSplitView: View {
             AIEditTaskView(state: state, item: item)
         }
         .sheet(isPresented: $state.isAIAssistantPresented) {
-            AIAssistantView(state: state)
+            AIAssistantView(state: state, input: $aiDraft)
         }
         .sheet(isPresented: $state.isTagsManagerPresented) {
             TagsManagerSheet(state: state)
         }
         .sheet(isPresented: $state.isShortcutsHelpPresented) {
             ShortcutsHelpSheet(bridge: state.bridge)
+                .dismissOnOutsideClick()
         }
         .sheet(isPresented: $state.isNewListSheetPresented) {
             AddListSheet(state: state)

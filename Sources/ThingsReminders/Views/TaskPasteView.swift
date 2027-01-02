@@ -64,5 +64,6 @@ struct TaskPasteView: View {
             }
         }.disabled(saving).interactiveDismissDisabled(saving).padding(24).frame(width: 510)
         .background(ThingsTheme.canvasBackground)
+        .dismissOnOutsideClick(when: !saving)
     }
 }

@@ -209,6 +209,7 @@ struct TagsManagerSheet: View {
         }
         .padding(20)
         .frame(width: 400)
+        .dismissOnOutsideClick(when: editingTag == nil && tagPendingDelete == nil)
         .alert(
             "确认删除标签？",
             isPresented: Binding(

@@ -16,7 +16,7 @@ struct AIAssistantView: View {
     @State private var messages: [AIChatItem] = [
         AIChatItem(role: .assistant, content: "把一堆想法、会议记录或零散事项发给我，我会整理成待办任务和子任务。创建前会先展示预览。")
     ]
-    @State private var input = ""
+    @Binding var input: String
     @State private var loading = false
     @State private var creating = false
     @State private var errorMessage: String?
@@ -49,7 +49,9 @@ struct AIAssistantView: View {
             }
             inputFocused = true
         }
-        .onExitCommand { dismiss() }
+        .onExitCommand { if !creating { dismiss() } }
+        .dismissOnOutsideClick(when: !creating && !loading && pendingPlan.isEmpty)
+        .interactiveDismissDisabled(creating)
     }
 
     private func openAISettings() {
@@ -99,6 +101,7 @@ struct AIAssistantView: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
+            .disabled(creating)
             .help("关闭")
             .accessibilityLabel("关闭")
         }

@@ -56,6 +56,7 @@ struct AIEditTaskView: View {
                 }
             }
         }.padding(24).frame(width: 520).disabled(busy).interactiveDismissDisabled(busy)
+        .dismissOnOutsideClick(when: !busy && result.isEmpty)
         .background(ThingsTheme.canvasBackground)
     }
 

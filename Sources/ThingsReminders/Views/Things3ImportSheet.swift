@@ -205,6 +205,7 @@ struct Things3ImportSheet: View {
         }
         .padding(20)
         .frame(width: 480)
+        .dismissOnOutsideClick(when: !isReading && !isImporting)
     }
 
     private func statPill(label: String, value: Int) -> some View {
